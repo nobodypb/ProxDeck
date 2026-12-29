@@ -32,8 +32,8 @@ val JSONObject.base get() = "/nodes/${node.segment()}" + when {
 }
 class ApiError(val code: Int, message: String): IOException(message)
 data class Auth(val ticket: String, val csrf: String)
-class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder = OkHttpClient.Builder()) {
-    val client = builder.followRedirects(false).followSslRedirects(false)
+class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = null, val fingerprint: String? = null) {
+    val client = (builder ?: pinnedClient(host,fingerprint)).followRedirects(false).followSslRedirects(false)
         .connectTimeout(10,TimeUnit.SECONDS).readTimeout(45,TimeUnit.SECONDS)
         .retryOnConnectionFailure(false).pingInterval(20,TimeUnit.SECONDS).build()
     @Volatile private var auth: Auth? = null

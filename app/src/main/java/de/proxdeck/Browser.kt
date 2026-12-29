@@ -1,6 +1,7 @@
 package de.proxdeck
 
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Message
 import android.webkit.*
 import android.widget.FrameLayout
@@ -53,7 +54,7 @@ fun Api.sameOrigin(url: String): Boolean {
     DisposableEffect(Unit) {
         onDispose {
             choose?.onReceiveValue(null)
-            views.forEach { (it.parent as? FrameLayout)?.removeView(it); it.destroy() }
+            views.forEach { it.clearSslPreferences(); (it.parent as? FrameLayout)?.removeView(it); it.destroy() }
             views.clear()
         }
     }
@@ -68,6 +69,7 @@ fun Api.sameOrigin(url: String): Boolean {
             val container = FrameLayout(context)
             fun addWindow(): WebView {
                 val view = WebView(context)
+                view.clearSslPreferences()
                 view.settings.apply {
                     javaScriptEnabled=true
                     domStorageEnabled=true
@@ -82,6 +84,21 @@ fun Api.sameOrigin(url: String): Boolean {
                     userAgentString=userAgentString.replace("Mobile","Desktop")
                 }
                 view.webViewClient=object: WebViewClient() {
+                    override fun onReceivedSslError(v: WebView, handler: SslErrorHandler, error: SslError) {
+                        val leaf = error.certificate?.x509Certificate
+                        val onlyUnknownCa = error.hasError(SslError.SSL_UNTRUSTED) &&
+                            (0..SslError.SSL_INVALID).none { it != SslError.SSL_UNTRUSTED && error.hasError(it) }
+                        val matches = leaf != null && runCatching {
+                            leaf.checkValidity()
+                            leaf.sha256() == api.fingerprint
+                        }.getOrDefault(false)
+                        if (api === d.api && api.sameOrigin(error.url) && onlyUnknownCa && matches) {
+                            handler.proceed()
+                        } else {
+                            handler.cancel()
+                            d.message="Webansicht blockiert. Serverzertifikat prüfen."
+                        }
+                    }
                     override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) =
                         !api.sameOrigin(r.url.toString())
                     override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {

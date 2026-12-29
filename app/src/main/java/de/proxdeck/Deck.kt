@@ -39,6 +39,20 @@ class Deck(val app: Application): AndroidViewModel(app) {
     var theme by mutableStateOf("Dunkel")
     var lock by mutableStateOf(false)
     var locked by mutableStateOf(false)
+    private var pins by mutableStateOf(mapOf<String,String>())
+    var review by mutableStateOf<ReviewCertificate?>(null)
+    fun pin(address: String) = runCatching { pins[origin(address).toString()] }.getOrNull()
+    fun forget(address: String) {
+        pins = pins - origin(address).toString()
+        review = null
+        save()
+    }
+    fun remove(p: Profile) {
+        profiles = profiles - p
+        val server = origin(p.address)
+        if (profiles.none { origin(it.address) == server }) pins = pins - server.toString()
+        save()
+    }
     var profiles by mutableStateOf(listOf<Profile>())
     var favorites by mutableStateOf(setOf<String>())
     var symbols by mutableStateOf("/-|~_:;&*=!$\\<>[]{}")
@@ -67,6 +81,9 @@ class Deck(val app: Application): AndroidViewModel(app) {
                     val bytes = Base64.decode(it,Base64.NO_WRAP)
                     val json = JSONObject(String(cipher(Cipher.DECRYPT_MODE,bytes.copyOf(12))
                         .doFinal(bytes,12,bytes.size - 12)))
+                    json.optJSONObject("pins")?.let { stored ->
+                        pins = stored.keys().asSequence().associateWith { stored.getString(it) }
+                    }
                     theme = json.getString("theme")
                     lock = json.getBoolean("lock")
                     locked = lock
@@ -81,7 +98,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
         }
     }
     fun save() {
-        val json = JSONObject().put("theme",theme).put("lock",lock)
+        val json = JSONObject().put("pins",JSONObject(pins)).put("theme",theme).put("lock",lock)
             .put("profiles",JSONArray(profiles.map { JSONObject().put("address",it.address).put("user",it.user) }))
             .put("symbols",symbols).put("favorites",JSONArray(favorites)).put("snippets",JSONArray(snippets)).toString()
         viewModelScope.launch {
@@ -99,14 +116,34 @@ class Deck(val app: Application): AndroidViewModel(app) {
         operation = viewModelScope.launch {
             try { block() }
             catch (e: CancellationException) { throw e }
-            catch (e: javax.net.ssl.SSLException) { message = "TLS-Prüfung fehlgeschlagen. CA und Hostnamen prüfen." }
+            catch (e: javax.net.ssl.SSLException) {
+                val certificate = e.review()
+                if (certificate != null && api == null) review = certificate
+                else message = "TLS-Prüfung fehlgeschlagen. Zertifikat, Gültigkeit und Hostnamen prüfen."
+            }
             catch (e: Exception) { message = e.message ?: "Fehler" }
             finally { busy = false }
         }
     }
-    fun login(profile: Profile, password: String, otp: String) = runAction {
-        val connection = Api(origin(profile.address),profile.user)
-        connection.login(password,otp)
+    fun login(profile: Profile, password: String, otp: String, accepted: ReviewCertificate? = null) = runAction {
+        val server = origin(profile.address)
+        val saved = pins[server.toString()]
+        check(accepted == null || (accepted === review && accepted.server == server && saved == null && accepted.previous == null))
+        review = null
+        val fingerprint = saved ?: accepted?.leaf?.sha256()
+        val connection = Api(server,profile.user,fingerprint=fingerprint)
+        try {
+            connection.login(password,otp)
+        } catch (e: Exception) {
+            connection.close()
+            val certificate = e.review()
+            if (certificate != null) {
+                review = ReviewCertificate(server,certificate.leaf,saved)
+                return@runAction
+            }
+            throw e
+        }
+        pins = pins + (server.toString() to checkNotNull(fingerprint))
         profiles = (listOf(profile) + profiles).distinct()
         save()
         api = connection
@@ -118,6 +155,11 @@ class Deck(val app: Application): AndroidViewModel(app) {
                     refresh(connection)
                     cycle++
                 } catch (e: Exception) {
+                    if (e.review() != null) {
+                        logout()
+                        message = "Zertifikat geändert. Sitzung beendet. Fingerabdruck erneut prüfen."
+                        return@launch
+                    }
                     if (e is ApiError && e.code == 401) {
                         logout()
                         message = "Sitzung abgelaufen. Bitte erneut anmelden."
@@ -165,11 +207,23 @@ class Deck(val app: Application): AndroidViewModel(app) {
         if (active == s) active = shells.lastOrNull()
         if (shells.isEmpty()) app.stopService(Intent(app,ShellService::class.java))
     }
-    fun desktop() { web = Web(api!!.host.toString() + "?mobile=0","Proxmox VE") }
+    private fun openBrowser(page: Web) = runAction {
+        val session = checkNotNull(api)
+        // Force a new pinned TLS connection before handing a cookie to Android WebView.
+        val check = Api(session.host,session.user,fingerprint=session.fingerprint)
+        try {
+            withContext(Dispatchers.IO) {
+                val head = okhttp3.Request.Builder().url(session.host).head().build()
+                check.client.newCall(head).execute().close()
+            }
+            if (api === session) web = page
+        } finally { check.close() }
+    }
+    fun desktop() = openBrowser(Web(api!!.host.toString() + "?mobile=0","Proxmox VE"))
     fun vnc(r: JSONObject) {
-        web = Web(api!!.host.newBuilder().addQueryParameter("console","kvm")
+        openBrowser(Web(api!!.host.newBuilder().addQueryParameter("console","kvm")
             .addQueryParameter("novnc","1").addQueryParameter("node",r.node)
-            .addQueryParameter("vmid",r.str("vmid")).build().toString(),"VM " + r.str("vmid"))
+            .addQueryParameter("vmid",r.str("vmid")).build().toString(),"VM " + r.str("vmid")))
     }
     fun logout() {
         polling?.cancel()

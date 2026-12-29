@@ -1,14 +1,26 @@
 # ProxDeck für Android
 
-Lokaler Android-Client für Proxmox VE. Testversion 0.1.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+Lokaler Android-Client für Proxmox VE. Testversion 0.2.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
 
 ## Erste Anmeldung
 
 1. Im LAN oder über ein eigenes VPN die Erreichbarkeit des Hosts prüfen. Der Standardport ist 8006. Bei abweichendem Port beispielsweise `pve.example.net:8443` verwenden.
-2. Beim Proxmox-Standardzertifikat die öffentliche Cluster-CA aus `/etc/pve/pve-root-ca.pem` über einen vertrauenswürdigen Weg beziehen und den SHA-256-Fingerabdruck unabhängig vergleichen. Nur das öffentliche Zertifikat als CA unter Android installieren. Niemals einen privaten Schlüssel übertragen. Eine Android-Benutzer-CA kann auch für andere Apps gelten. Alternativ ein bereits vertrauenswürdiges Serverzertifikat nutzen.
-3. Den im Zertifikat eingetragenen DNS-Namen verwenden. Die App akzeptiert keine ungültigen Zertifikate. Sie vertraut den System- und Benutzer-CAs von Android.
+2. Den DNS-Namen oder die IP aus dem SAN-Feld des Serverzertifikats verwenden. Eine CA-Installation unter Android ist nicht erforderlich.
+3. Beim ersten Anmelden erscheint das Zertifikat des Servers. Vor der Bestätigung den gesamten SHA-256-Fingerabdruck unabhängig vergleichen. Auf der vertrauenswürdigen lokalen Konsole des Nodes zeigt dieser Befehl das tatsächlich auf Port 8006 ausgelieferte Zertifikat an.
+
+   ```sh
+   openssl s_client -connect 127.0.0.1:8006 -servername "$(hostname -f)" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
+   ```
+
+   Bei einem Reverse Proxy dessen Zertifikat unabhängig prüfen. Erst bei Übereinstimmung **Geprüft und verbinden** wählen. Das gilt auch für bisherige Profile beim ersten Login nach dem Update.
 4. Zum ersten Test ein Konto mit Leserechten verwenden, etwa `monitor@pve`. Benutzername einschließlich Realm, Passwort und bei aktivierter Zwei-Faktor-Anmeldung den aktuellen TOTP-Code eingeben. Die Serverrechte gelten auch in der App. Angezeigte Aktionen können wegen fehlender Rechte abgelehnt werden.
 5. Unter **Mehr** bei Bedarf die App-Sperre aktivieren. Entsperren ist per Biometrie oder Gerätesperre möglich. Beim Abmelden werden aktive Terminals geschlossen. Lokale Einstellungen und Profile liegen verschlüsselt in DataStore, der AES-Schlüssel im Android Keystore. Passwort und TOTP werden nicht gespeichert. Die integrierte Webansicht verwendet ein Sitzungscookie.
+
+## Serververtrauen
+
+ProxDeck prüft vor der Übermittlung von Anmeldedaten den SHA-256-Fingerabdruck des Serverzertifikats. Nach erfolgreicher Anmeldung wird er verschlüsselt für Host und Port gespeichert. Alle Konten desselben Endpunkts teilen diese Entscheidung. Ein neuer Fingerabdruck blockiert die Anmeldung. Auch eine reguläre Erneuerung des Zertifikats ändert ihn. Erst nach unabhängiger Prüfung auf der Anmeldeseite **Zertifikat vergessen** wählen und neu verbinden. Die App prüft weiterhin Gültigkeitszeitraum und Hostnamen. Unterschiedliche Zertifikate hinter demselben Host und Port sind nicht unterstützt.
+
+Die native API und die Terminals verwenden die Fingerabdruckprüfung für jede neue TLS-Verbindung. Vor Öffnen der Webansicht prüft die App den Server erneut. WebView kann eine unbekannte CA nur bei passendem Zertifikat desselben Endpunkts akzeptieren. WebView verwaltet seine TLS-Verbindungen selbst und meldet systemseitig gültige Zertifikate nicht an den Fehler-Callback. Eine durchgängige Pin-Prüfung aller WebView-Unterverbindungen ist daher nicht gewährleistet.
 
 ## Bedienung
 
@@ -27,15 +39,15 @@ JDK 21, Android SDK Platform 36 und Build Tools 35.0.0 installieren. ANDROID_HOM
 ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
 ```
 
-Debug-Ausgabe unter `app/build/outputs/apk/debug/app-debug.apk`. Die Release-Ausgabe ist zunächst unsigniert. Über Android Studio oder apksigner mit eigenem Schlüssel signieren. Die bereitgestellte APK ist lokal signiert. Für Updates wird derselbe Schlüssel benötigt. Im ursprünglichen Arbeitsbereich liegen Schlüssel und Passwort in `.signing/` außerhalb der Versionsverwaltung und des Quellarchivs. Beide Dateien sicher und getrennt vom Quellcode aufbewahren. Ein Wechsel des Schlüssels erfordert eine Deinstallation und löscht lokale Einstellungen.
+Unter `app/build/outputs/apk/` liegen getrennte Pakete je Architektur und ein universelles Paket. Auf den meisten aktuellen Smartphones genügt arm64-v8a. Die APKs sind eigenständig installierbar. Der Release-Build verwendet R8 und komprimiert DEX und native Bibliotheken. Für die mehrteilige Downloadalternative alle gleichnamigen ZIP-Teile im selben Verzeichnis speichern und die Datei mit Endung .001 mit einem Mehrteil-Entpacker öffnen. Die Release-Ausgabe ist zunächst unsigniert. Über Android Studio oder apksigner mit eigenem Schlüssel signieren. Die bereitgestellte APK ist lokal signiert. Für Updates wird derselbe Schlüssel benötigt. Im ursprünglichen Arbeitsbereich liegen Schlüssel und Passwort in `.signing/` außerhalb der Versionsverwaltung und des Quellarchivs. Beide Dateien sicher und getrennt vom Quellcode aufbewahren. Ein Wechsel des Schlüssels erfordert eine Deinstallation und löscht lokale Einstellungen.
 
 ## Prüfumfang und offene Abnahme
 
-Automatisierte JVM-Tests verwenden simulierte Antworten und prüfen keine produktiven Systeme. Die folgende Matrix ist die Checkliste für eine Testinstallation mit VE 8 und 9. Sämtliche Gerätetests und Live-Vergleiche sind offen. Keine Garantie vollständiger Funktionsparität.
+Die JVM-Tests starten drei lokale HTTPS-Endpunkte mit getrennten Schlüsseln und simulierten Proxmox-Antworten. Sie prüfen den ersten Kontakt, bestätigte Verbindungen, Zertifikatstausch und einen falschen Hostnamen. Dafür läuft kein echtes Proxmox oder Corosync. Die folgende Matrix ist die Checkliste für eine Testinstallation mit VE 8 und 9. Sämtliche Gerätetests und Live-Vergleiche sind offen. Keine Garantie vollständiger Funktionsparität.
 
 | Bereich | App | Prüfung im Testcluster |
 |---|---|---|
-| Anmeldung | PAM, PVE, TOTP, Zertifikatsprüfung | Gültige und falsche CA, abgelaufenes Ticket, erneute Anmeldung, Profilwechsel |
+| Anmeldung | PAM, PVE, TOTP, Zertifikatsprüfung | Erstbestätigung und Zertifikatswechsel, abgelaufenes Ticket, erneute Anmeldung, Profilwechsel |
 | Cluster | Quorum, Ressourcen, HA und Replikationsdaten | Einzelnode, Cluster, Ausfall, eingeschränkte Rollen |
 | Nodes | Status, Logs, Update-Suche, Dienste, Stromsteuerung | Berechtigungen und Fehlermeldungen, nur entbehrliche Testnodes ändern |
 | QEMU und LXC | Anlegen, Steuerung, Klon, Migration, Hardware, Templates | Neue Testgäste mit lokalen und geteilten Disks, laufende und gestoppte Gäste |

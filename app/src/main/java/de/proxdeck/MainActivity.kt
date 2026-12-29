@@ -94,6 +94,42 @@ class MainActivity: ComponentActivity() {
     var user by remember { mutableStateOf(d.profiles.firstOrNull()?.user ?: "root@pam") }
     var password by remember { mutableStateOf("") }
     var otp by remember { mutableStateOf("") }
+    var reset by remember { mutableStateOf(false) }
+    val profile = Profile(address.trim(),user.trim())
+    val pin = d.pin(address)
+    d.review?.let { cert ->
+        val changed = cert.previous != null
+        AlertDialog(onDismissRequest={d.review=null},
+            title={Text(if(changed) "Zertifikat geändert" else "Serverzertifikat prüfen")},
+            text={
+                Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Text(cert.server.toString(),fontWeight=FontWeight.Bold)
+                    if(changed) Text("Verbindung blockiert. Prüfe den Wechsel unabhängig, bevor du den gespeicherten Fingerabdruck löschst.",color=MaterialTheme.colorScheme.error)
+                    else Text("Vergleiche den SHA-256-Fingerabdruck über einen unabhängigen, vertrauenswürdigen Weg mit dem Zertifikat des Nodes.")
+                    Fingerprint(cert.leaf.sha256())
+                    Muted(cert.leaf.subjectX500Principal.name)
+                    Muted("Gültig bis " + java.text.DateFormat.getDateInstance().format(cert.leaf.notAfter))
+                    if(changed) {
+                        Text("Bisher gespeichert")
+                        Fingerprint(cert.previous)
+                    }
+                    Muted("Bei diesem Versuch wurden noch keine Anmeldedaten gesendet.")
+                }
+            },
+            confirmButton={
+                if (!changed) TextButton({
+                    d.login(profile,password,otp.trim(),cert)
+                },enabled=!d.busy && password.isNotEmpty() && runCatching {origin(address)==cert.server}.getOrDefault(false)) {
+                    Text("Geprüft und verbinden")
+                }
+            },
+            dismissButton={TextButton({d.review=null}) {Text("Abbrechen")}})
+    }
+    if(reset && pin!=null) AlertDialog(onDismissRequest={reset=false},title={Text("Vertrauen zurücksetzen?")},
+        text={Column { Text("Alle Profile für ${origin(address)} müssen dem Zertifikat erneut vertrauen.")
+            Fingerprint(pin) }},
+        confirmButton={TextButton({d.forget(address); reset=false; password=""; otp=""}) {Text("Vergessen")}},
+        dismissButton={TextButton({reset=false}) {Text("Abbrechen")}})
     Sheet {
         Spacer(Modifier.height(18.dp))
         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -117,11 +153,16 @@ class MainActivity: ComponentActivity() {
             Field("Benutzer@Realm",user) { user=it; password=""; otp="" }
             Field("Passwort",password,true) { password=it }
             Field("TOTP · optional",otp,true) { otp=it }
-            Button({ d.login(Profile(address.trim(),user.trim()),password,otp.trim()); otp="" },
+            Button({ d.login(profile,password,otp.trim()) },
                 Modifier.fillMaxWidth().height(52.dp),enabled=!d.busy && address.isNotBlank() &&
                     '@' in user && password.isNotEmpty()) { Text("Anmelden") }
         }
-        Muted("Direkte HTTPS-Verbindung. Installiere bei eigener CA das geprüfte CA-Zertifikat in Android und nutze den Namen aus dem Serverzertifikat.")
+        if (pin == null) Muted("Beim ersten Verbinden bestätigst du das Serverzertifikat direkt hier. Verwende den Hostnamen oder die IP aus dem Zertifikat.")
+        else Panel {
+            Text("Gespeicherter SHA-256-Fingerabdruck")
+            Fingerprint(pin)
+            TextButton({reset=true},enabled=!d.busy) { Text("Zertifikat vergessen") }
+        }
         Muted("Passwort und TOTP werden nicht gespeichert.")
     }
 }
@@ -291,7 +332,7 @@ fun JSONObject.title() = when {
         d.profiles.forEach { p ->
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text(p.address+" · "+p.user,Modifier.weight(1f))
-                TextButton({d.profiles=d.profiles-p; d.save()}) { Text("Entfernen") }
+                TextButton({d.remove(p)}) { Text("Entfernen") }
             }
         }
     }
@@ -305,5 +346,12 @@ fun JSONObject.title() = when {
         d.snippets.forEach { cmd ->
             TextButton({d.snippets=d.snippets-cmd; d.save()}) { Text("×   $cmd") }
         }
+    }
+}
+
+@Composable private fun Fingerprint(value: String) {
+    androidx.compose.foundation.text.selection.SelectionContainer {
+        Text(value.split(":").chunked(8).joinToString("\n") { it.joinToString(":") },
+            fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace,fontSize=13.sp)
     }
 }
