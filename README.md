@@ -1,6 +1,6 @@
 # ProxDeck für Android
 
-Lokaler Android-Client für Proxmox VE. Testversion 0.2.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+Lokaler Android-Client für Proxmox VE. Testversion 0.3.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
 
 ## Erste Anmeldung
 
@@ -22,12 +22,23 @@ ProxDeck prüft vor der Übermittlung von Anmeldedaten den SHA-256-Fingerabdruck
 
 Die native API und die Terminals verwenden die Fingerabdruckprüfung für jede neue TLS-Verbindung. Vor Öffnen der Webansicht prüft die App den Server erneut. WebView kann eine unbekannte CA nur bei passendem Zertifikat desselben Endpunkts akzeptieren. WebView verwaltet seine TLS-Verbindungen selbst und meldet systemseitig gültige Zertifikate nicht an den Fehler-Callback. Eine durchgängige Pin-Prüfung aller WebView-Unterverbindungen ist daher nicht gewährleistet.
 
+## Verbindungsfehler melden
+
+1. Nach einem Aussetzer möglichst warten, bis die Daten wieder geladen werden. Die App fragt im Abstand von fünf Sekunden ab. Bitte die ungefähre Uhrzeit und die betroffene Ansicht merken.
+2. Unter **Mehr → Verbindungsprotokoll** oder direkt auf der Anmeldeseite das Protokoll öffnen. **Aktualisieren** holt eine neue Momentaufnahme. Die Vorschau zeigt die neuesten Ereignisse zuerst.
+3. **Speichern** erzeugt eine Textdatei zum Anhängen an eine Nachricht. **Teilen** öffnet die App-Auswahl von Android. Die Datei enthält die Ereignisse chronologisch mit UTC-Zeitstempeln. Es gibt keinen automatischen Versand.
+
+ProxDeck zeichnet App-Version und Android-API beim Prozessstart auf, außerdem Verbindungsart und Wechsel des Standardnetzes, Zeitbedarf, API-Kategorie, HTTP-Status, Fehlerklasse, Verbindungsphase, WebSocket-Zustand und Wiederherstellung nach fehlgeschlagenen Abrufen. `pooled` bezeichnet eine wiederverwendete Verbindung, `new4` und `new6` neue IPv4- bzw. IPv6-Verbindungen. `CERT_REVIEW` ist beim ersten Kontakt normal. `validated=false` bedeutet, dass Android den Internetzugang nicht bestätigt hat. Ein lokaler Server kann trotzdem erreichbar sein.
+
+Es werden keine Hostnamen, IP-Adressen, Benutzernamen, URLs, Nutzdaten, Passwörter, Tickets, Fingerabdrücke, Tasten oder Terminalinhalte ins Diagnoseprotokoll übernommen. Zeitpunkt und Art der Nutzung sind erkennbar. Das Protokoll umfasst alle Profile auf dem Gerät. Die App speichert die Einträge lokal im privaten, von Backups ausgeschlossenen Dateibereich in zwei rotierenden Textdateien von jeweils ca. 64 KiB. Der Export enthält maximal 600 Ereignisse. **Löschen** entfernt den bisherigen Verlauf und lokale Freigabekopien. Neue Ereignisse werden danach wieder erfasst. Extern gespeicherte Dateien bleiben erhalten.
+
 ## Bedienung
 
 - **Übersicht** zeigt Cluster, Nodes, Favoriten, Backup-Zeitpläne und Trends der letzten 60 Abrufe. Gäste-I/O schätzt den Netzwerkverkehr aus den Zählerdifferenzen aller sichtbaren Gäste. Neustarts und Migrationen können den Wert verfälschen.
 - **Inventar** durchsucht Ressourcen. Zum Anlegen eines Gastes den Ziel-Node öffnen. Storage-Namen, IDs, ISO-Pfade und Netzwerkkonfiguration an die eigene Umgebung anpassen. Beispielwerte sind keine automatische Erkennung. Die Hardwaremasken verwenden teilweise das Proxmox-Format. Backups unter dem jeweiligen Storage lassen sich als neuer Gast wiederherstellen.
+- **Gäste** haben die Bereiche Übersicht, Hardware und Sicherung. Zum Ändern den Gast im Inventar öffnen, unter Hardware den Eintrag auswählen, die Vorschau prüfen und speichern. Bei Netzwerkgeräten bleiben nicht bearbeitete Optionen erhalten. Die Größenangabe bei einer Laufwerkserweiterung ist der Zuwachs. Der erweiterte Rohwerteditor setzt Kenntnisse des Proxmox-Formats voraus.
 - **Shell** startet die Proxmox-Node-Shell, LXC-Konsole oder serielle VM-Konsole. Letztere benötigt einen seriellen Port und eine Gastkonfiguration mit serieller Ausgabe. Für grafische VMs unter Inventar die VM und noVNC wählen. Für Node-Shells kann Proxmox zusätzliche Berechtigungen oder ein PAM-Konto verlangen.
-- **Terminal** unterstützt mehrere Tabs, Zoom, Sondertasten und einrastende Modifikatoren für die nächste Eingabe. Über die drei Punkte Auswahl, Zwischenablage, Farben und Bausteine öffnen. Der Plusknopf öffnet die Zielauswahl. Die App hält Sitzungen während der Navigation im Speicher. Android kann den Prozess trotzdem beenden. Nach einem Verbindungsabbruch öffnet „Neu verbinden“ eine neue Sitzung. Für dauerhafte Arbeiten z. B. tmux auf dem Ziel verwenden.
+- **Terminal** unterstützt mehrere Tabs, Zoom, Sondertasten und einrastende Modifikatoren für die nächste Eingabe. Kurzes Tippen auf Ctrl, Alt oder Umschalt aktiviert die Taste einmalig. Langes Drücken stellt sie fest, erneutes Tippen löst sie. Halten einer Pfeiltaste wiederholt die Bewegung. Fn wechselt die untere, horizontal verschiebbare Zeile zwischen Sonderzeichen und Navigation bzw. F1 bis F12. Das Tastatursymbol blendet die Android-Tastatur um. Über die drei Punkte Auswahl, Zwischenablage, Farben und Bausteine öffnen. Der Plusknopf öffnet die Zielauswahl. Die App hält Sitzungen während der Navigation im Speicher. Android kann den Prozess trotzdem beenden. Nach einem Verbindungsabbruch öffnet „Neu verbinden“ eine neue Sitzung. Für dauerhafte Arbeiten z. B. tmux auf dem Ziel verwenden.
 - **Tasks** zeigt die letzten Cluster-Aufträge und bis zu 1.000 Protokollzeilen pro Task. Eine positive API-Antwort bedeutet bei asynchronen Aktionen nur die Annahme. Den Abschluss im Taskprotokoll prüfen.
 - **Web-UI** öffnet die Desktopoberfläche des angemeldeten Hosts mit `?mobile=0`. Die Ansicht erlaubt Zoom, Dateiauswahl, direkte Downloads und vom Nutzer geöffnete Zusatzfenster. Fremde Hosts, Browser-Erweiterungen, externe SPICE-Clients und Blob-Downloads sind nicht abgedeckt. Bei externer Dateiauswahl kann die App-Sperre die Webansicht neu aufbauen.
 
@@ -54,6 +65,7 @@ Die JVM-Tests starten drei lokale HTTPS-Endpunkte mit getrennten Schlüsseln und
 | Storage | Inhalte, ISO-Upload, URL-Import | Große Datei, Abbruch, Speicher voll, Storage ohne ISO-Unterstützung |
 | Sicherung | Zeitpläne, Backup, Restore, Snapshots | Testdaten zurücklesen, Rollback und Löschen nur an Testgästen |
 | Terminal | ConnectBot Terminal über termproxy | nano, vim, htop, tmux, UTF-8, Strg+C, Rotation, mehrere Tabs, Netzwechsel |
+| Diagnose | Lokale Vorschau, Löschen, Speichern und Teilen | Nach WLAN-Wechsel und Verbindungsfehler Zeitfolge und Datenumfang prüfen |
 | Grafik | Proxmox noVNC in Android WebView | Tastatur, Maus, Zoom und Strg+Alt+Entf über noVNC-Menü |
 | Weboberfläche | Originalansicht für Ceph, SDN, ACL, HA-Konfiguration, Firewall und weitere Spezialfunktionen | Jede benötigte Maske gegen Desktopbrowser vergleichen, insbesondere Dialoge, Popups und Dateitransfers |
 

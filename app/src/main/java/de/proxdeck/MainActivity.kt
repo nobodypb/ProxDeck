@@ -24,7 +24,12 @@ import org.json.JSONObject
 
 class MainActivity: ComponentActivity() {
     private val deck by viewModels<Deck>()
+    override fun onStart() {
+        super.onStart()
+        Diagnostics.event("APP foreground")
+    }
     override fun onStop() {
+        Diagnostics.event("APP background")
         super.onStop()
         if (deck.lock && !isChangingConfigurations) deck.locked = true
     }
@@ -58,6 +63,7 @@ class MainActivity: ComponentActivity() {
                             deck.api == null -> Login(deck)
                             else -> ApplicationView(deck)
                         }
+                        LogExport(deck)
                         if (deck.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if (deck.message.isNotBlank() && !deck.locked) AlertDialog(
                             onDismissRequest={deck.message=""},text={Text(deck.message)},
@@ -164,6 +170,7 @@ class MainActivity: ComponentActivity() {
             TextButton({reset=true},enabled=!d.busy) { Text("Zertifikat vergessen") }
         }
         Muted("Passwort und TOTP werden nicht gespeichert.")
+        OutlinedButton({d.logOpen=true}) { Text("Verbindungsprotokoll") }
     }
 }
 
@@ -177,6 +184,7 @@ class MainActivity: ComponentActivity() {
     }
     val r = d.selected
     val inShell = d.page == 2 && d.active != null
+    val typing = inShell && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)>0
     var full by remember { mutableStateOf(false) }
     BackHandler(r != null || d.page != 0) {
         when {
@@ -186,7 +194,7 @@ class MainActivity: ComponentActivity() {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        if (!full || !inShell) Row(Modifier.fillMaxWidth().padding(horizontal=10.dp),
+        if (!typing && (!full || !inShell)) Row(Modifier.fillMaxWidth().padding(horizontal=10.dp),
             verticalAlignment=Alignment.CenterVertically) {
             if (r != null) IconButton({d.selected=null}) {Icon(Icons.Default.ArrowBack,"Zurück")}
             else Image(painterResource(R.drawable.logo),null,Modifier.size(38.dp))
@@ -204,7 +212,7 @@ class MainActivity: ComponentActivity() {
                 4 -> More(d)
             }
         }
-        if (!full || !inShell) NavigationBar(windowInsets=WindowInsets(0)) {
+        if (!typing && (!full || !inShell)) NavigationBar(windowInsets=WindowInsets(0)) {
             labels.forEachIndexed { i,name ->
                 NavigationBarItem(d.page==i,{ d.page=i; d.selected=null; full=false },
                     icon={Icon(icons[i],name)},label={Text(name,fontSize=11.sp,maxLines=1)})
@@ -306,6 +314,7 @@ fun JSONObject.title() = when {
 
 @Composable fun More(d: Deck) = Sheet {
     Heading("Einstellungen")
+    OutlinedButton({d.logOpen=true}) { Text("Verbindungsprotokoll") }
     Panel {
         Text(d.api!!.user + " · " + d.api!!.host.host)
         Button({d.desktop()}) {Text("Vollständige Weboberfläche")}

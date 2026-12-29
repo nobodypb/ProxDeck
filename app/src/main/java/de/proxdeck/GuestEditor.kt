@@ -1,0 +1,168 @@
+package de.proxdeck
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import org.json.JSONObject
+
+internal fun properties(text:String) = text.split(',').filter { '=' in it }
+    .associate { it.substringBefore('=') to it.substringAfter('=') }
+
+internal fun updateProperty(original:String,key:String,value:String):String {
+    require(',' !in value && '=' !in value && value.none { it.isWhitespace() })
+    val fields=original.split(',').toMutableList()
+    val index=fields.indexOfFirst {it.startsWith("$key=")}
+    if(value.isBlank()) {
+        if(index>=0) fields.removeAt(index)
+    } else if(index>=0) fields[index]="$key=$value" else fields.add("$key=$value")
+    return fields.joinToString(",")
+}
+
+@Composable private fun Flag(label:String, value:Boolean, change:(Boolean)->Unit) {
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Text(label,Modifier.weight(1f))
+        Switch(value,change)
+    }
+}
+
+@Composable private fun Amount(label:String, value:String, memory:Boolean, update:(String)->Unit) {
+    val step=if(memory) 256 else 1
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        OutlinedButton({update(((value.toIntOrNull() ?: step)-step).coerceAtLeast(1).toString())},
+            enabled=(value.toIntOrNull() ?: 0)>1) {Text("−")}
+        OutlinedTextField(value,{digits->if(digits.length<=9 && digits.all(Char::isDigit)) update(digits)},
+            Modifier.weight(1f),singleLine=true,label={Text(label)},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+        OutlinedButton({update(((value.toIntOrNull() ?: 0)+step).toString())}) {Text("+")}
+    }
+    Strip {
+        (if(memory) listOf(512,1024,2048,4096,8192,16384,32768) else listOf(1,2,4,8,16,32)).forEach { n ->
+            FilterChip(value==n.toString(),{update(n.toString())},{
+                Text(if(memory && n>=1024) "${n/1024} GiB" else n.toString())
+            })
+        }
+    }
+}
+
+@Composable private fun DeviceOptions(r:JSONObject,f:Input,value:String,update:(String)->Unit) {
+    var raw by remember { mutableStateOf(false) }
+    val props=properties(value)
+    val net=f.key.startsWith("net")
+    fun set(k:String,v:String) {update(updateProperty(value,k,v))}
+    if(net) {
+        Field("Bridge",props["bridge"].orEmpty()) { v ->
+            if(v.all { it.isLetterOrDigit() || it in "_.-" }) set("bridge",v)
+        }
+        Field("VLAN-ID · leer für ungetaggt",props["tag"].orEmpty()) { v ->
+            if(v.isEmpty() || (v.all(Char::isDigit) && v.length<=4)) set("tag",v)
+        }
+        Flag("Firewall",props["firewall"]=="1") {set("firewall",if(it) "1" else "0")}
+        if(r.kind=="lxc") {
+            Field("IPv4 · DHCP oder Adresse/CIDR",props["ip"].orEmpty()) { v ->
+                if(v.none {it.isWhitespace() || it in ",="}) set("ip",v)
+            }
+            Field("Gateway",props["gw"].orEmpty()) { v ->
+                if(v.all {it.isDigit() || it=='.'}) set("gw",v)
+            }
+        }
+    } else {
+        Text(value.substringBefore(','))
+        props["size"]?.let { Muted("Größe $it") }
+        if(r.kind=="qemu" && props["media"]!="cdrom") {
+            Flag("Discard",props["discard"]=="on") {set("discard",if(it) "on" else "ignore")}
+        }
+        if(r.kind=="qemu" || f.key.startsWith("mp")) {
+            Flag("In Backups einschließen",props["backup"]?.let {it=="1"} ?: (r.kind=="qemu")) {
+                set("backup",if(it) "1" else "0")
+            }
+        }
+    }
+    TextButton({raw=!raw}) {Text(if(raw) "Rohwert ausblenden" else "Proxmox-Rohwert bearbeiten")}
+    if(raw) Field(f.key,value,update=update)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable fun GuestEditor(d:Deck,r:JSONObject,a:Action,config:JSONObject,done:()->Unit) {
+    val api=checkNotNull(d.api)
+    val fields=remember(a) {mutableStateMapOf<String,String>().apply {a.inputs.forEach {put(it.key,it.initial)}}}
+    var review by remember(a) {mutableStateOf(false)}
+    var error by remember(a) {mutableStateOf("")}
+    val changed=a.inputs.filter {fields[it.key]!=it.initial}
+    val editing=a.path.endsWith("/config")
+    val sheet=rememberModalBottomSheetState(skipPartiallyExpanded=true)
+    val dangerous=a.method=="DELETE" || a.path.substringAfterLast('/') in listOf("stop","rollback","template")
+    ModalBottomSheet(onDismissRequest={if(!d.busy)done()},sheetState=sheet) {
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+            .padding(start=20.dp,end=20.dp,bottom=22.dp),verticalArrangement=Arrangement.spacedBy(13.dp)) {
+            Muted("${r.node}   /   ${r.title()}")
+            Heading(if(review) "Änderungen prüfen" else a.title)
+            if(a.target.isNotBlank()) Text(a.target)
+            if(dangerous) Text("Dieser Vorgang kann Datenverlust verursachen oder unumkehrbar sein.",
+                color=MaterialTheme.colorScheme.error)
+            if(review) {
+                Panel {
+                    Text(a.title)
+                    (if(editing) changed else a.inputs).forEach { f ->
+                        val before=f.initial.ifBlank {"Standard"}
+                        val next=fields[f.key].orEmpty()
+                        Muted(f.label)
+                        if(editing) Text("$before   →   $next") else Text(next.ifEmpty {"–"})
+                    }
+                }
+                if(editing) Muted("Einige Änderungen werden erst nach einem Neustart wirksam.")
+            } else a.inputs.forEach { f ->
+                val v=fields[f.key].orEmpty()
+                val update:(String)->Unit={fields[f.key]=it;error=""}
+                when {
+                    f.key=="cores" || f.key=="memory" -> Amount(f.label,v,f.key=="memory",update)
+                    f.key in listOf("onboot","online","restart") -> Flag(f.label.substringBefore(" ("),v=="1") {update(if(it)"1" else "0")}
+                    f.key=="size" -> {
+                        Amount("Zusätzlich in GiB",v.removePrefix("+").removeSuffix("G"),false) {update("+${it}G")}
+                        Muted("Der Speicherplatz wird dauerhaft erweitert.")
+                    }
+                    f.key=="target" || f.key=="storage" || f.key=="mode" -> {
+                        val options=when(f.key) {
+                            "target" -> d.resources.filter {it.kind=="node" && it.node!=r.node && it.str("status")=="online"}.map {it.node}
+                            "storage" -> d.resources.filter {it.kind=="storage" && it.node==r.node}.map {it.str("storage")}
+                            else -> listOf("snapshot","suspend","stop")
+                        }
+                        Field(f.label,v,update=update)
+                        if(options.isNotEmpty()) Strip {options.forEach {item -> FilterChip(item==v,{update(item)},{Text(item)})}}
+                    }
+                    a.inputs.size==1 && f.key.matches(Regex("(net|scsi|virtio|sata|ide|mp)[0-9]+|rootfs")) ->
+                        DeviceOptions(r,f,v,update)
+                    else -> Field(f.label,v,update=update)
+                }
+            }
+            if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
+            Button({
+                try {
+                    fields.filterKeys {it.matches(Regex("net[0-9]+"))}.values.forEach { raw ->
+                        properties(raw)["tag"]?.let { require((it.toIntOrNull() ?: 0) in 1..4094) {"VLAN-ID muss zwischen 1 und 4094 liegen."} }
+                    }
+                    val data=a.params(fields,config)
+                    if(!review && a.inputs.isNotEmpty()) {
+                        review=true
+                        error=""
+                    } else d.runAction {
+                        try {
+                            val result=api.request(a.path,a.method,data)
+                            done()
+                            d.message=if(result is String && result.startsWith("UPID:")) "Auftrag angenommen. Status unter Tasks." else "Anfrage erfolgreich."
+                        } catch(e:Exception) {error=e.message ?: "Anfrage fehlgeschlagen"}
+                    }
+                } catch(e:Exception) {error=e.message ?: "Eingaben prüfen"}
+            },Modifier.fillMaxWidth().height(52.dp),enabled=!d.busy && (!editing || changed.isNotEmpty()),
+                colors=if(dangerous) ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error) else ButtonDefaults.buttonColors()) {
+                Text(when { !review && a.inputs.isNotEmpty() -> "Weiter zur Prüfung"; editing -> "Änderungen speichern"; else -> a.title })
+            }
+            TextButton({if(review) {review=false;error=""} else done()},Modifier.fillMaxWidth(),enabled=!d.busy) {
+                Text(if(review) "Zurück" else "Abbrechen")
+            }
+        }
+    }
+}

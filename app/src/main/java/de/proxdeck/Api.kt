@@ -35,6 +35,7 @@ data class Auth(val ticket: String, val csrf: String)
 class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = null, val fingerprint: String? = null) {
     val client = (builder ?: pinnedClient(host,fingerprint)).followRedirects(false).followSslRedirects(false)
         .connectTimeout(10,TimeUnit.SECONDS).readTimeout(45,TimeUnit.SECONDS)
+        .eventListenerFactory { it.request().tag(TransportTrace::class.java) ?: EventListener.NONE }
         .retryOnConnectionFailure(false).pingInterval(20,TimeUnit.SECONDS).build()
     @Volatile private var auth: Auth? = null
     val cookie get() = "PVEAuthCookie=" + checkNotNull(auth).ticket
@@ -70,14 +71,23 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
             req.header("Cookie","PVEAuthCookie=" + it.ticket)
             if (method != "GET") req.header("CSRFPreventionToken",it.csrf)
         }
-        client.newCall(req.build()).execute().use { res ->
-            val raw = res.body?.string().orEmpty()
-            val json = runCatching { JSONObject(raw) }.getOrNull()
-            if (!res.isSuccessful) throw ApiError(res.code,
-                "HTTP ${res.code} ${res.message} " + (json?.optJSONObject("errors")?.toString()
-                    ?: json?.optString("message").orEmpty()).take(500))
-            require(json != null && json.has("data")) { "Ungültige Proxmox-Antwort" }
-            json.opt("data")
+        val trace = TransportTrace()
+        val operation = operationName(path)
+        req.tag(TransportTrace::class.java,trace)
+        try {
+            client.newCall(req.build()).execute().use { res ->
+                val raw = res.body?.string().orEmpty()
+                val json = runCatching { JSONObject(raw) }.getOrNull()
+                if (!res.isSuccessful) throw ApiError(res.code,
+                    "HTTP ${res.code} ${res.message} " + (json?.optJSONObject("errors")?.toString()
+                        ?: json?.optString("message").orEmpty()).take(500))
+                require(json != null && json.has("data")) { "Ungültige Proxmox-Antwort" }
+                Diagnostics.event("$method $operation HTTP_${res.code} ${trace.summary()}")
+                json.opt("data")
+            }
+        } catch (e: Exception) {
+            Diagnostics.event("$method $operation ${failureType(e)} ${trace.summary()}")
+            throw e
         }
     }
     fun close() {

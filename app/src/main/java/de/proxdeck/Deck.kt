@@ -14,6 +14,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.json.*
 import java.security.KeyStore
+import java.io.File
 import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
 
@@ -34,6 +35,10 @@ data class Profile(val address: String, val user: String)
 data class Web(val url: String, val title: String)
 
 class Deck(val app: Application): AndroidViewModel(app) {
+    var logOpen by mutableStateOf(false)
+    var exportSnapshot: String? = null
+    private val networkEvents = NetworkEvents()
+    private val network = app.getSystemService(android.net.ConnectivityManager::class.java)
     var api by mutableStateOf<Api?>(null)
         private set
     var theme by mutableStateOf("Dunkel")
@@ -75,6 +80,13 @@ class Deck(val app: Application): AndroidViewModel(app) {
     private val pref = stringPreferencesKey("prefs")
     var initialized by mutableStateOf(false)
     init {
+        Diagnostics.init(app.noBackupFilesDir,android.os.Build.VERSION.SDK_INT,BuildConfig.VERSION_NAME)
+        runCatching { network.registerDefaultNetworkCallback(networkEvents) }
+            .onFailure { Diagnostics.event("NETWORK unavailable") }
+        viewModelScope.launch(Dispatchers.IO) {
+            File(app.cacheDir,"reports").listFiles()?.filter { it.lastModified() < System.currentTimeMillis()-86400000 }
+                ?.forEach { it.delete() }
+        }
         viewModelScope.launch {
             try {
                 app.settings.data.first()[pref]?.let {
@@ -146,15 +158,22 @@ class Deck(val app: Application): AndroidViewModel(app) {
         pins = pins + (server.toString() to checkNotNull(fingerprint))
         profiles = (listOf(profile) + profiles).distinct()
         save()
+        Diagnostics.event("SESSION login")
         api = connection
         polling = viewModelScope.launch {
             var cycle = 0
+            var failures = 0
             while (isActive) {
                 try {
-                    if (cycle >= 180) { connection.renew(); cycle = 0 }
+                    if (cycle >= 180) { Diagnostics.event("SESSION renew"); connection.renew(); cycle = 0 }
                     refresh(connection)
+                    if (failures>0) Diagnostics.event("POLL recovered after=$failures")
+                    failures=0
                     cycle++
                 } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    failures++
+                    Diagnostics.event("POLL failed count=$failures ${failureType(e)}")
                     if (e.review() != null) {
                         logout()
                         message = "Zertifikat geändert. Sitzung beendet. Fingerabdruck erneut prüfen."
@@ -226,6 +245,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
             .addQueryParameter("vmid",r.str("vmid")).build().toString(),"VM " + r.str("vmid")))
     }
     fun logout() {
+        if (api!=null) Diagnostics.event("SESSION closed")
         polling?.cancel()
         operation?.cancel()
         shells.toList().forEach { close(it) }
@@ -243,5 +263,8 @@ class Deck(val app: Application): AndroidViewModel(app) {
         CookieManager.getInstance().removeAllCookies(null)
         WebStorage.getInstance().deleteAllData()
     }
-    override fun onCleared() = logout()
+    override fun onCleared() {
+        runCatching { network.unregisterNetworkCallback(networkEvents) }
+        logout()
+    }
 }

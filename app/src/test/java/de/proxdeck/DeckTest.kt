@@ -25,8 +25,39 @@ class DeckTest {
     }
     @Test fun terminalBytes() {
         assertEquals("0:5:ä€",String(frame("ä€".toByteArray())))
-        assertArrayEquals(byteArrayOf(3),modified("c".toByteArray(),true,false,false))
-        assertArrayEquals(byteArrayOf(27,65),modified("a".toByteArray(),false,true,true))
+        val mods=ShellModifiers()
+        mods.tap(4)
+        mods.tap(2)
+        assertEquals(6,mods.mask)
+        mods.clearTransients()
+        assertEquals(0,mods.mask)
+        mods.hold(4)
+        mods.tap(1)
+        assertEquals(5,mods.mask)
+        mods.clearTransients()
+        assertTrue(mods.isCtrlActive())
+        mods.tap(4)
+        assertEquals(0,mods.mask)
+    }
+    @Test fun networkFields() {
+        val raw="virtio=AA:00:11:22:33:44,bridge=vmbr0,tag=42,queues=4"
+        val updated=updateProperty(updateProperty(raw,"bridge","vmbr1"),"tag","")
+        assertEquals("virtio=AA:00:11:22:33:44,bridge=vmbr1,queues=4",updated)
+        assertEquals("1",properties(updateProperty(updated,"firewall","1"))["firewall"])
+        assertThrows(IllegalArgumentException::class.java) {updateProperty(raw,"bridge","bad,tag=4")}
+    }
+    @Test fun diagnosticsBoundedAndRedacted() {
+        val log=LogBuffer(2)
+        log.add("a")
+        log.add("b")
+        log.add("c")
+        assertEquals("b\nc",log.snapshot())
+        log.clear()
+        assertEquals("",log.snapshot())
+        assertEquals("NODE_API",operationName("/nodes/private/qemu/123/config"))
+        assertEquals("HTTP_401",failureType(ApiError(401,"private")))
+        assertEquals("TIMEOUT",failureType(java.net.SocketTimeoutException("private")))
+        assertEquals("DNS",failureType(java.net.UnknownHostException("private")))
     }
     @Test fun paths() {
         val vm=JSONObject("""{"node":"pve-1","type":"qemu","vmid":123}""")
@@ -95,5 +126,34 @@ class DeckTest {
         })
         val error=assertThrows(ApiError::class.java) {runBlocking {api.request("/cluster/status")}}
         assertEquals(403,error.code)
+    }
+
+    @Test fun exportedReportExcludesSecrets() = runBlocking {
+        Diagnostics.clear()
+        val path="/nodes/PRIVATE-node/qemu/101/config"
+        var attempts=0
+        val api=Api(origin("PRIVATE-server.invalid"),"PRIVATE-user@pam",OkHttpClient.Builder().addInterceptor { chain ->
+            val req=chain.request()
+            val payload=when (++attempts) {
+                1 -> """{"ticket":"PVE:PRIVATE-ticket","CSRFPreventionToken":"PRIVATE-token"}"""
+                2 -> throw java.net.SocketTimeoutException("PRIVATE-server.invalid PRIVATE-ticket")
+                else -> """{"name":"PRIVATE-guest"}"""
+            }
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("PRIVATE-message")
+                .body("""{"data":$payload}""".toResponseBody()).build()
+        })
+        try {
+            api.login("PRIVATE-password")
+            val result=runCatching {api.request(path,fields=mapOf("query" to "PRIVATE-param"))}
+            assertTrue(result.exceptionOrNull() is java.net.SocketTimeoutException)
+            api.request(path)
+            val snapshot=Diagnostics.report()
+            assertFalse(snapshot.contains("private",ignoreCase=true))
+            assertTrue(snapshot.contains("POST AUTH HTTP_200"))
+            assertTrue(snapshot.contains("GET NODE_API TIMEOUT"))
+            assertTrue(snapshot.indexOf("GET NODE_API HTTP_200")>snapshot.indexOf("GET NODE_API TIMEOUT"))
+            assertTrue(Diagnostics.clear())
+            assertFalse(Diagnostics.report().contains("NODE_API"))
+        } finally {api.close()}
     }
 }

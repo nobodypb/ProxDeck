@@ -86,15 +86,19 @@ import org.json.*
             if(r.kind=="storage") content=api.request("$b/content").rows()
         } catch(e: Exception) {error=e.message.orEmpty()}
     }
+    if (r.guest) {
+        Guest(d,r,config,content,error,{reload++},{action=it})
+        action?.let { GuestEditor(d,r,it,config) { action=null; reload++ } }
+        return
+    }
     Sheet {
         Heading(r.title())
         Muted("${r.kind.uppercase()} · ${r.node} · ${r.str("status")}")
         Panel {
             for ((key,name) in mapOf("mem" to "RAM","disk" to "Disk","netin" to "Empfangen","netout" to "Gesendet"))
                 if(r.has(key)) Text("$name   %.2f GiB".format(r.optDouble(key)/1073741824))
-            if(r.kind=="node" || r.guest) Strip {
-                Button({d.open(r)}) {Text(if(r.kind=="qemu") "Seriell" else "Shell")}
-                if(r.kind=="qemu") Button({d.vnc(r)}) {Text("noVNC")}
+            if(r.kind=="node") Strip {
+                Button({d.open(r)}) {Text("Shell")}
             }
             val reports=when(r.kind) {
                 "node" -> listOf("System" to "$b/status","Dienste" to "$b/services","Updates" to "$b/apt/update",
@@ -106,7 +110,7 @@ import org.json.*
             TextButton({reload++}) {Text("Aktualisieren")}
             if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
         }
-        if (r.kind=="node" || r.guest) Panel {
+        if (r.kind=="node") Panel {
             Heading("Aktionen")
             actions(r,config).forEach { a ->
                 TextButton({action=a},Modifier.fillMaxWidth()) {Text(a.title)}
@@ -121,19 +125,6 @@ import org.json.*
                     mapOf("start" to "Start","stop" to "Stopp","restart" to "Neustart").forEach { (cmd,label) ->
                         TextButton({action=Action("Dienst · $label","$b/services/${name.segment()}/$cmd",target=name)}) {Text(label)}
                     }
-                }
-            }
-        }
-        if(r.guest) Panel {
-            Heading("Snapshots")
-            if(content.isEmpty()) Muted("Keine sichtbaren Snapshots")
-            content.forEach { snap ->
-                val name=snap.str("name")
-                val path="$b/snapshot/${name.segment()}"
-                Text(name)
-                Strip {
-                    TextButton({action=Action("Zurücksetzen","$path/rollback",target=name)}) {Text("Rollback")}
-                    TextButton({action=Action("Snapshot löschen",path,"DELETE",target=name)}) {Text("Löschen")}
                 }
             }
         }

@@ -84,6 +84,12 @@ fun Api.sameOrigin(url: String): Boolean {
                     userAgentString=userAgentString.replace("Mobile","Desktop")
                 }
                 view.webViewClient=object: WebViewClient() {
+                    override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
+                        if (r.isForMainFrame) Diagnostics.event("WEB error code=${e.errorCode}")
+                    }
+                    override fun onReceivedHttpError(v: WebView, r: WebResourceRequest, res: WebResourceResponse) {
+                        Diagnostics.event("WEB HTTP_${res.statusCode}")
+                    }
                     override fun onReceivedSslError(v: WebView, handler: SslErrorHandler, error: SslError) {
                         val leaf = error.certificate?.x509Certificate
                         val onlyUnknownCa = error.hasError(SslError.SSL_UNTRUSTED) &&
@@ -95,6 +101,7 @@ fun Api.sameOrigin(url: String): Boolean {
                         if (api === d.api && api.sameOrigin(error.url) && onlyUnknownCa && matches) {
                             handler.proceed()
                         } else {
+                            Diagnostics.event("WEB TLS rejected code=${error.primaryError}")
                             handler.cancel()
                             d.message="Webansicht blockiert. Serverzertifikat prüfen."
                         }

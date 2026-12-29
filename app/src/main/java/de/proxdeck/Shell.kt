@@ -26,25 +26,32 @@ class ShellService : Service() {
 }
 
 fun frame(data: ByteArray) = "0:${data.size}:".toByteArray() + data
-fun modified(data: ByteArray, ctrl: Boolean, alt: Boolean, shift: Boolean): ByteArray {
-    val c = data.singleOrNull()?.toInt()?.toChar()
-    val key = when {
-        c == null -> data
-        ctrl && c == ' ' -> byteArrayOf(0)
-        ctrl && c.uppercaseChar() in '@'..'_' -> byteArrayOf((c.uppercaseChar().code and 31).toByte())
-        shift -> c.uppercaseChar().toString().toByteArray()
-        else -> data
+class ShellModifiers : ModifierManager {
+    var once by mutableIntStateOf(0)
+        private set
+    var locked by mutableIntStateOf(0)
+        private set
+    val mask get() = once or locked
+    fun tap(bit: Int) {
+        if (locked and bit != 0) locked = locked and bit.inv()
+        else once = once xor bit
     }
-    return if (alt) byteArrayOf(27) + key else key
+    fun hold(bit: Int) {
+        once = once and bit.inv()
+        locked = locked xor bit
+    }
+    override fun isCtrlActive() = mask and 4 != 0
+    override fun isAltActive() = mask and 2 != 0
+    override fun isShiftActive() = mask and 1 != 0
+    override fun clearTransients() { once=0 }
+    fun reset() { once=0; locked=0 }
 }
 
 class Shell(val target: JSONObject, private val api: Api) {
     val title = if (target.guest) target.str("vmid") else target.node
     var state by mutableStateOf("Verbinde …")
     var ready by mutableStateOf(false)
-    var ctrl by mutableStateOf(false)
-    var alt by mutableStateOf(false)
-    var shift by mutableStateOf(false)
+    val mods = ShellModifiers()
     private var socket: WebSocket? = null
     private var job: Job? = null
     val term = TerminalEmulatorFactory.create(
@@ -56,14 +63,21 @@ class Shell(val target: JSONObject, private val api: Api) {
     }
     fun send(data: ByteArray) {
         if (!ready) return
-        val input = modified(data,ctrl,alt,shift)
-        alt = false
-        ctrl = false
-        shift = false
-        if (socket?.send(frame(input).toByteString()) != true) close()
+        if (socket?.send(frame(data).toByteString()) != true) close()
+    }
+    fun special(code: Int) {
+        if (!ready) return
+        term.dispatchKey(mods.mask,code)
+        mods.clearTransients()
+    }
+    fun symbol(char: Char) {
+        if (!ready) return
+        term.dispatchCharacter(mods.mask,char)
+        mods.clearTransients()
     }
     fun connect(scope: CoroutineScope) {
         close()
+        Diagnostics.event("WS connecting")
         state = "Verbinde …"
         job = scope.launch {
             val current = this
@@ -87,9 +101,11 @@ class Shell(val target: JSONObject, private val api: Api) {
                             if (!ready) {
                                 if (data.size < 2 || data[0] != 79.toByte() || data[1] != 75.toByte()) {
                                     close()
+                                    Diagnostics.event("WS auth_failed")
                                     state = "Terminalanmeldung fehlgeschlagen"
                                     return@launch
                                 }
+                                Diagnostics.event("WS connected")
                                 ready = true
                                 state = "Verbunden"
                                 resize(term.dimensions)
@@ -99,12 +115,13 @@ class Shell(val target: JSONObject, private val api: Api) {
                         }
                     }
                     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                        current.launch { if (socket === webSocket) close() }
+                        current.launch { if (socket === webSocket) { Diagnostics.event("WS closing code=$code"); close() } }
                     }
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                         current.launch {
                             if (socket === webSocket) {
                                 close()
+                                Diagnostics.event("WS failed HTTP=${response?.code ?: 0} ${failureType(t)}")
                                 state = "Verbindung verloren · ${response?.code ?: t.javaClass.simpleName}"
                             }
                         }
@@ -112,7 +129,7 @@ class Shell(val target: JSONObject, private val api: Api) {
                 })
                 while (isActive) {
                     delay(15000)
-                    if (ready) socket?.send("2") else { close(); state = "Zeitüberschreitung" }
+                    if (ready) socket?.send("2") else { close(); Diagnostics.event("WS timeout"); state = "Zeitüberschreitung" }
                 }
             } catch (e: Exception) {
                 if (isActive) state = e.message ?: "Keine Verbindung"
@@ -120,6 +137,8 @@ class Shell(val target: JSONObject, private val api: Api) {
         }
     }
     fun close() {
+        mods.reset()
+        if (ready) Diagnostics.event("WS disconnected")
         ready = false
         state = "Getrennt"
         job?.cancel()
