@@ -1,0 +1,237 @@
+package de.proxdeck
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.*
+import org.json.*
+
+@Composable fun Confirm(d: Deck, action: Action, target: String, config: JSONObject=JSONObject(), done: ()->Unit) {
+    val fields = remember(action) { mutableStateMapOf<String,String>().apply {
+        action.inputs.forEach { put(it.key,it.initial) }
+    } }
+    var error by remember { mutableStateOf("") }
+    val api = d.api!!
+    AlertDialog(onDismissRequest={if(!d.busy) done()},title={Text(action.title)},text={
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+            Text(api.host.host+" · "+target)
+            if (action.target.isNotEmpty()) Text(action.target)
+            action.inputs.forEach { f ->
+                Field(f.label,fields[f.key].orEmpty(),f.key=="password") { fields[f.key]=it }
+            }
+            if (action.method=="DELETE" || action.path.endsWith("rollback") || action.path.endsWith("/stop"))
+                Text("Achtung, Daten können verloren gehen.",color=MaterialTheme.colorScheme.error)
+            if (error.isNotEmpty()) Text(error,color=MaterialTheme.colorScheme.error)
+        }
+    },confirmButton={TextButton({
+        d.runAction {
+            try {
+                val response = api.request(action.path,action.method,action.params(fields,config))
+                done()
+                d.message=if(response is String && response.startsWith("UPID:"))
+                    "Auftrag angenommen. Fortschritt unter Tasks." else "Anfrage erfolgreich."
+            } catch (e: Exception) { error=e.message ?: "Fehler" }
+        }
+    },enabled=!d.busy) {Text("Ausführen")}},dismissButton={TextButton(done,enabled=!d.busy) {Text("Abbrechen")}})
+}
+
+@Composable fun Reports(d: Deck, options: List<Pair<String,String>>) {
+    var report by remember { mutableStateOf<Pair<String,String>?>(null) }
+    Strip {
+        options.forEach { (title,url) -> OutlinedButton({report=title to url}) {Text(title)} }
+    }
+    report?.let { (title,path) ->
+        var result by remember(path) { mutableStateOf("Lade …") }
+        val api = d.api!!
+        LaunchedEffect(path) {
+            result=try {
+                val data=api.request(path)
+                when(data) {
+                    is JSONObject -> data.toString(2)
+                    is JSONArray -> data.rows().joinToString("\n\n") { it.str("t").ifEmpty { it.toString(2) } }
+                    else -> data.toString()
+                }.ifEmpty { "Keine Einträge" }
+            } catch(e: Exception) {e.message.orEmpty()}
+        }
+        AlertDialog(onDismissRequest={report=null},title={Text(title)},text={
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(result,Modifier.verticalScroll(rememberScrollState()),fontFamily=FontFamily.Monospace,fontSize=12.sp)
+            }
+        },confirmButton={TextButton({report=null}) {Text("Schließen")}})
+    }
+}
+
+@Composable fun Detail(d: Deck, r: JSONObject) {
+    val api=d.api!!
+    val b=r.base
+    var config by remember(b) { mutableStateOf(JSONObject()) }
+    var content by remember(b) { mutableStateOf(listOf<JSONObject>()) }
+    var error by remember(b) { mutableStateOf("") }
+    var services by remember(b) { mutableStateOf(false) }
+    var action by remember(b) { mutableStateOf<Action?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(b,reload) {
+        try {
+            error=""
+            if(r.guest) {
+                config=api.request("$b/config") as JSONObject
+                content=api.request("$b/snapshot").rows().filter {it.str("name")!="current"}
+            }
+            if(r.kind=="node") content=api.request("$b/services").rows()
+            if(r.kind=="storage") content=api.request("$b/content").rows()
+        } catch(e: Exception) {error=e.message.orEmpty()}
+    }
+    Sheet {
+        Heading(r.title())
+        Muted("${r.kind.uppercase()} · ${r.node} · ${r.str("status")}")
+        Panel {
+            for ((key,name) in mapOf("mem" to "RAM","disk" to "Disk","netin" to "Empfangen","netout" to "Gesendet"))
+                if(r.has(key)) Text("$name   %.2f GiB".format(r.optDouble(key)/1073741824))
+            if(r.kind=="node" || r.guest) Strip {
+                Button({d.open(r)}) {Text(if(r.kind=="qemu") "Seriell" else "Shell")}
+                if(r.kind=="qemu") Button({d.vnc(r)}) {Text("noVNC")}
+            }
+            val reports=when(r.kind) {
+                "node" -> listOf("System" to "$b/status","Dienste" to "$b/services","Updates" to "$b/apt/update",
+                    "Systemlog" to "$b/syslog","Netzwerk" to "$b/network")
+                "storage" -> listOf("Storage" to "$b/status")
+                else -> listOf("Konfiguration" to "$b/config","Status" to "$b/status/current")
+            }
+            Reports(d,reports)
+            TextButton({reload++}) {Text("Aktualisieren")}
+            if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
+        }
+        if (r.kind=="node" || r.guest) Panel {
+            Heading("Aktionen")
+            actions(r,config).forEach { a ->
+                TextButton({action=a},Modifier.fillMaxWidth()) {Text(a.title)}
+            }
+        }
+        if (r.kind=="node" && content.isNotEmpty()) Panel {
+            TextButton({services=!services}) {Text(if(services) "Dienste ausblenden" else "Dienste steuern")}
+            if(services) content.forEach { service ->
+                val name=service.str("service")
+                Text(name+" · "+service.str("state"))
+                Strip {
+                    mapOf("start" to "Start","stop" to "Stopp","restart" to "Neustart").forEach { (cmd,label) ->
+                        TextButton({action=Action("Dienst · $label","$b/services/${name.segment()}/$cmd",target=name)}) {Text(label)}
+                    }
+                }
+            }
+        }
+        if(r.guest) Panel {
+            Heading("Snapshots")
+            if(content.isEmpty()) Muted("Keine sichtbaren Snapshots")
+            content.forEach { snap ->
+                val name=snap.str("name")
+                val path="$b/snapshot/${name.segment()}"
+                Text(name)
+                Strip {
+                    TextButton({action=Action("Zurücksetzen","$path/rollback",target=name)}) {Text("Rollback")}
+                    TextButton({action=Action("Snapshot löschen",path,"DELETE",target=name)}) {Text("Löschen")}
+                }
+            }
+        }
+        if(r.kind=="storage") {
+            StorageTransfer(d,r)
+            Heading("Inhalte")
+            content.forEach { item ->
+                val vol=item.str("volid")
+                Panel {
+                    Text(vol)
+                    Muted("%.2f GiB".format(item.optDouble("size",0.0)/1073741824))
+                    if (item.str("content")=="backup") {
+                        val lxc=vol.contains("lxc") || item.str("subtype")=="lxc"
+                        OutlinedButton({
+                            val node="/nodes/${r.node.segment()}"
+                            action=Action("Als neuen Gast wiederherstellen",if(lxc) "$node/lxc" else "$node/qemu",
+                                fixed=if(lxc) mapOf("restore" to "1","ostemplate" to vol) else mapOf("archive" to vol),
+                                inputs=listOf(Input("vmid","Freie ID"),Input("storage","Ziel-Storage")),target=vol)
+                        }) {Text("Wiederherstellen")}
+                        TextButton({action=Action("Backup löschen","$b/content/${vol.segment()}","DELETE",target=vol)}) {Text("Löschen")}
+                    }
+                }
+            }
+        }
+    }
+    action?.let { Confirm(d,it,r.title(),config) { action=null; reload++ } }
+}
+
+@Composable fun Tasks(d: Deck) {
+    var selected by remember { mutableStateOf<JSONObject?>(null) }
+    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        item { Heading("Aufgaben") }
+        items(d.tasks) { task ->
+            Panel {
+                Text("${task.kind}  ·  ${task.str("id")}  ·  ${task.node}")
+                Muted(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(task.optLong("starttime")*1000)))
+                TextButton({selected=task}) {Text(task.str("status").ifEmpty{"Läuft"} + "  ›  Protokoll")}
+            }
+        }
+    }
+    selected?.let { t ->
+        val path="/nodes/${t.node.segment()}/tasks/${t.str("upid").segment()}"
+        val api=d.api!!
+        var log by remember { mutableStateOf("") }
+        var running by remember { mutableStateOf(false) }
+        var stop by remember { mutableStateOf(false) }
+        LaunchedEffect(path) {
+            try {
+                do {
+                    val status=api.request("$path/status") as JSONObject
+                    running=status.str("status")=="running"
+                    log=api.request("$path/log",fields=mapOf("limit" to "1000")).rows().joinToString("\n") {it.str("t")} +
+                        "\n" + status.str("exitstatus")
+                    if(running) delay(2000)
+                } while(running)
+            } catch(e: Exception) {log=e.message.orEmpty()}
+        }
+        AlertDialog(onDismissRequest={selected=null},title={Text(t.kind)},text={
+            Text(log,Modifier.verticalScroll(rememberScrollState()),fontFamily=FontFamily.Monospace,fontSize=12.sp)
+        },confirmButton={TextButton({selected=null}) {Text("Schließen")}},dismissButton={
+            if(running) TextButton({stop=true}) {Text("Stoppen")}
+        })
+        if(stop) Confirm(d,Action("Task abbrechen",path,"DELETE"),t.str("upid")) {stop=false}
+    }
+}
+
+@Composable fun BackupPlans(d: Deck) {
+    var show by remember { mutableStateOf(false) }
+    var entries by remember { mutableStateOf(listOf<JSONObject>()) }
+    var pending by remember { mutableStateOf<Action?>(null) }
+    var revision by remember { mutableIntStateOf(0) }
+    var error by remember { mutableStateOf("") }
+    val api = d.api!!
+    val path = "/cluster/backup"
+    TextButton({show=!show}) {Text(if(show) "Zeitpläne ausblenden" else "Backup-Zeitpläne verwalten")}
+    if (!show) return
+    LaunchedEffect(revision) {
+        try {
+            entries=api.request(path).rows()
+            error=""
+        } catch(e: Exception) {error=e.message.orEmpty()}
+    }
+    if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
+    OutlinedButton({
+        pending=Action("Backup planen",path,fixed=mapOf("mode" to "snapshot"),inputs=listOf(
+            Input("vmid","Gast-IDs mit Komma getrennt"),Input("storage","Backup-Storage"),
+            Input("schedule","Zeitplan","daily")))
+    }) {Text("Neuer Zeitplan")}
+    entries.forEach { job ->
+        val id=job.str("id")
+        val item="$path/${id.segment()}"
+        Text(job.str("schedule")+" · "+job.str("storage"))
+        Muted(id+" · "+job.str("vmid").ifBlank { "Gruppenauswahl" })
+        Strip {
+            TextButton({pending=Action("Zeit ändern",item,"PUT",inputs=listOf(
+                Input("schedule","Zeitplan",job.str("schedule"))),target=id)}) {Text("Bearbeiten")}
+            TextButton({pending=Action("Zeitplan löschen",item,"DELETE",target=id)}) {Text("Löschen")}
+        }
+    }
+    pending?.let { Confirm(d,it,"Cluster") {pending=null; revision++} }
+}

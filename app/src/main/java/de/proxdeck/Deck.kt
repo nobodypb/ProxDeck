@@ -1,0 +1,193 @@
+package de.proxdeck
+
+import android.app.Application
+import android.content.*
+import android.security.keystore.*
+import android.util.Base64
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import androidx.compose.runtime.*
+import androidx.datastore.preferences.core.*
+import androidx.datastore.preferences.preferencesDataStore
+import androidx.lifecycle.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import org.json.*
+import java.security.KeyStore
+import javax.crypto.*
+import javax.crypto.spec.GCMParameterSpec
+
+private val Context.settings by preferencesDataStore("deck")
+private fun cipher(mode: Int, iv: ByteArray? = null): Cipher {
+    val alias = "deck-v1"
+    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    val key = store.getKey(alias,null) ?: KeyGenerator.getInstance("AES","AndroidKeyStore").run {
+        init(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes("GCM").setEncryptionPaddings("NoPadding").build())
+        generateKey()
+    }
+    return Cipher.getInstance("AES/GCM/NoPadding").apply {
+        if (iv == null) init(mode,key) else init(mode,key,GCMParameterSpec(128,iv))
+    }
+}
+data class Profile(val address: String, val user: String)
+data class Web(val url: String, val title: String)
+
+class Deck(val app: Application): AndroidViewModel(app) {
+    var api by mutableStateOf<Api?>(null)
+        private set
+    var theme by mutableStateOf("Dunkel")
+    var lock by mutableStateOf(false)
+    var locked by mutableStateOf(false)
+    var profiles by mutableStateOf(listOf<Profile>())
+    var favorites by mutableStateOf(setOf<String>())
+    var symbols by mutableStateOf("/-|~_:;&*=!$\\<>[]{}")
+    var snippets by mutableStateOf(listOf("uptime","df -h","pveversion -v","pct list","qm list"))
+    var resources by mutableStateOf(listOf<JSONObject>())
+    var cluster by mutableStateOf(listOf<JSONObject>())
+    var tasks by mutableStateOf(listOf<JSONObject>())
+    var history by mutableStateOf(listOf<List<Double>>())
+    private var previousTraffic: Pair<Long,Double>? = null
+    var page by mutableIntStateOf(0)
+    var selected by mutableStateOf<JSONObject?>(null)
+    var web by mutableStateOf<Web?>(null)
+    var message by mutableStateOf("")
+    var warning by mutableStateOf("")
+    var busy by mutableStateOf(false)
+    val shells = mutableStateListOf<Shell>()
+    var active by mutableStateOf<Shell?>(null)
+    private var polling: Job? = null
+    private var operation: Job? = null
+    private val pref = stringPreferencesKey("prefs")
+    var initialized by mutableStateOf(false)
+    init {
+        viewModelScope.launch {
+            try {
+                app.settings.data.first()[pref]?.let {
+                    val bytes = Base64.decode(it,Base64.NO_WRAP)
+                    val json = JSONObject(String(cipher(Cipher.DECRYPT_MODE,bytes.copyOf(12))
+                        .doFinal(bytes,12,bytes.size - 12)))
+                    theme = json.getString("theme")
+                    lock = json.getBoolean("lock")
+                    locked = lock
+                    profiles = json.getJSONArray("profiles").rows().map { p -> Profile(p.str("address"),p.str("user")) }
+                    fun strings(k: String) = json.getJSONArray(k).let { a -> List(a.length()) { a.getString(it) } }
+                    favorites = strings("favorites").toSet()
+                    symbols = json.optString("symbols",symbols)
+                    snippets = strings("snippets")
+                }
+            } catch (e: Exception) { message = "Lokale Einstellungen nicht lesbar." }
+            initialized = true
+        }
+    }
+    fun save() {
+        val json = JSONObject().put("theme",theme).put("lock",lock)
+            .put("profiles",JSONArray(profiles.map { JSONObject().put("address",it.address).put("user",it.user) }))
+            .put("symbols",symbols).put("favorites",JSONArray(favorites)).put("snippets",JSONArray(snippets)).toString()
+        viewModelScope.launch {
+            try {
+                app.settings.edit {
+                    val c = cipher(Cipher.ENCRYPT_MODE)
+                    it[pref] = Base64.encodeToString(c.iv + c.doFinal(json.toByteArray()),Base64.NO_WRAP)
+                }
+            } catch (e: Exception) { message = "Speichern fehlgeschlagen" }
+        }
+    }
+    fun runAction(block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        operation = viewModelScope.launch {
+            try { block() }
+            catch (e: CancellationException) { throw e }
+            catch (e: javax.net.ssl.SSLException) { message = "TLS-Prüfung fehlgeschlagen. CA und Hostnamen prüfen." }
+            catch (e: Exception) { message = e.message ?: "Fehler" }
+            finally { busy = false }
+        }
+    }
+    fun login(profile: Profile, password: String, otp: String) = runAction {
+        val connection = Api(origin(profile.address),profile.user)
+        connection.login(password,otp)
+        profiles = (listOf(profile) + profiles).distinct()
+        save()
+        api = connection
+        polling = viewModelScope.launch {
+            var cycle = 0
+            while (isActive) {
+                try {
+                    if (cycle >= 180) { connection.renew(); cycle = 0 }
+                    refresh(connection)
+                    cycle++
+                } catch (e: Exception) {
+                    if (e is ApiError && e.code == 401) {
+                        logout()
+                        message = "Sitzung abgelaufen. Bitte erneut anmelden."
+                        return@launch
+                    }
+                    warning = "Daten eventuell veraltet · ${e.message}"
+                }
+                delay(5000)
+            }
+        }
+    }
+    private suspend fun refresh(client: Api) {
+        val all = client.request("/cluster/resources").rows()
+        resources = all
+        val nodes = all.filter { it.kind == "node" }
+        fun fraction(a: String, b: String) = nodes.sumOf { it.optDouble(a,0.0) } /
+            nodes.sumOf { it.optDouble(b,0.0) }.coerceAtLeast(1.0)
+        val now = android.os.SystemClock.elapsedRealtime()
+        val traffic = all.filter { it.guest }.sumOf { it.optDouble("netin",0.0)+it.optDouble("netout",0.0) }
+        val rate = previousTraffic?.let { (last,total) ->
+            (traffic-total).coerceAtLeast(0.0)*1000/(now-last).coerceAtLeast(1)/1048576
+        } ?: 0.0
+        previousTraffic = now to traffic
+        history = (history + listOf(listOf(nodes.map { it.optDouble("cpu",0.0) }.average()
+            .takeIf { it.isFinite() } ?: 0.0,fraction("mem","maxmem"),fraction("disk","maxdisk"),rate))).takeLast(60)
+        cluster = client.request("/cluster/status").rows()
+        tasks = client.request("/cluster/tasks").rows().sortedByDescending { it.optLong("starttime") }
+        warning = ""
+    }
+    fun favoriteKey(r: JSONObject) = "${api?.host}|${api?.user}|${r.str("id")}"
+    fun open(r: JSONObject) {
+        val shell = Shell(r,api!!)
+        shells.add(shell)
+        active = shell
+        page = 2
+        selected = null
+        shell.connect(viewModelScope)
+        try { app.startForegroundService(Intent(app,ShellService::class.java)) }
+        catch (_: Exception) { message = "Hintergrundbetrieb nicht verfügbar" }
+    }
+    fun reconnect(s: Shell) = s.connect(viewModelScope)
+    fun close(s: Shell) {
+        s.close()
+        shells.remove(s)
+        if (active == s) active = shells.lastOrNull()
+        if (shells.isEmpty()) app.stopService(Intent(app,ShellService::class.java))
+    }
+    fun desktop() { web = Web(api!!.host.toString() + "?mobile=0","Proxmox VE") }
+    fun vnc(r: JSONObject) {
+        web = Web(api!!.host.newBuilder().addQueryParameter("console","kvm")
+            .addQueryParameter("novnc","1").addQueryParameter("node",r.node)
+            .addQueryParameter("vmid",r.str("vmid")).build().toString(),"VM " + r.str("vmid"))
+    }
+    fun logout() {
+        polling?.cancel()
+        operation?.cancel()
+        shells.toList().forEach { close(it) }
+        api?.close()
+        api = null
+        web = null
+        page = 0
+        selected = null
+        resources = emptyList()
+        history = emptyList()
+        previousTraffic = null
+        cluster = emptyList()
+        tasks = emptyList()
+        warning = ""
+        CookieManager.getInstance().removeAllCookies(null)
+        WebStorage.getInstance().deleteAllData()
+    }
+    override fun onCleared() = logout()
+}
