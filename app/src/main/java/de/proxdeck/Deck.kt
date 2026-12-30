@@ -65,6 +65,9 @@ class Deck(val app: Application): AndroidViewModel(app) {
     var snippets by mutableStateOf(listOf("uptime","df -h","pveversion -v","pct list","qm list"))
     var resources by mutableStateOf(listOf<JSONObject>())
     var cluster by mutableStateOf(listOf<JSONObject>())
+    var taskRevision by mutableIntStateOf(0)
+        private set
+    private val watchers = mutableSetOf<Job>()
     var tasks by mutableStateOf(listOf<JSONObject>())
     var history by mutableStateOf(listOf<List<Double>>())
     private var previousTraffic: Pair<Long,Double>? = null
@@ -195,6 +198,11 @@ class Deck(val app: Application): AndroidViewModel(app) {
     private suspend fun refresh(client: Api) {
         val all = client.request("/cluster/resources").rows()
         resources = all
+        selected?.let { current ->
+            if (current.str("id").isNotBlank()) {
+                all.firstOrNull { it.str("id")==current.str("id") }?.let { selected=it }
+            }
+        }
         val nodes = all.filter { it.kind == "node" }
         fun fraction(a: String, b: String) = nodes.sumOf { it.optDouble(a,0.0) } /
             nodes.sumOf { it.optDouble(b,0.0) }.coerceAtLeast(1.0)
@@ -246,7 +254,42 @@ class Deck(val app: Application): AndroidViewModel(app) {
             .addQueryParameter("novnc","1").addQueryParameter("node",r.node)
             .addQueryParameter("vmid",r.str("vmid")).build().toString(),"VM " + r.str("vmid")))
     }
+    fun reportAction(client: Api, title: String, result: Any?) {
+        if (client !== api) return
+        val path = taskPath(result)
+        if (path == null) {
+            message = "$title · Anfrage erfolgreich"
+            return
+        }
+        message = "$title · Auftrag läuft. Fortschritt unter Tasks."
+        val watcher = viewModelScope.launch(start=CoroutineStart.LAZY) {
+            val outcome = try {
+                withTimeoutOrNull(600_000) {
+                    var status: JSONObject
+                    do {
+                        delay(3000)
+                        status=client.request("$path/status") as JSONObject
+                    } while(status.str("status")=="running")
+                    status.str("exitstatus").takeIf { it.isNotBlank() }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { null }
+            if (api !== client) return@launch
+            taskRevision++
+            val note = when(outcome) {
+                "OK" -> "$title · abgeschlossen"
+                null -> "$title · Ergebnis offen. Bitte unter Tasks prüfen."
+                else -> "$title · ${outcome.take(250)}"
+            }
+            message = if(message.isBlank() || message.startsWith("$title · Auftrag läuft")) note
+                      else "$message\n$note"
+        }
+        watchers.add(watcher)
+        watcher.invokeOnCompletion { watchers.remove(watcher) }
+        watcher.start()
+    }
     fun logout() {
+        watchers.toList().forEach { it.cancel() }
         if (api!=null) Diagnostics.event("SESSION closed")
         polling?.cancel()
         operation?.cancel()

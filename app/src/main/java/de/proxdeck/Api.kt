@@ -37,9 +37,9 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
         .connectTimeout(10,TimeUnit.SECONDS).readTimeout(45,TimeUnit.SECONDS)
         .eventListenerFactory { it.request().tag(TransportTrace::class.java) ?: EventListener.NONE }
         .retryOnConnectionFailure(false).pingInterval(20,TimeUnit.SECONDS).build()
-    // A console ticket is created by a non-idempotent POST. Never reuse an idle
-    // API socket for it or for the WebSocket upgrade that follows it.
-    internal val consoleClient by lazy {
+    // Writes cannot safely be retried. Never reuse an idle
+    // API socket for mutations, login or a terminal WebSocket upgrade.
+    internal val writeClient by lazy {
         client.newBuilder().connectionPool(ConnectionPool(0,1,TimeUnit.SECONDS)).build()
     }
     @Volatile private var auth: Auth? = null
@@ -85,7 +85,7 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
             val trace=TransportTrace(id,attempt)
             req.tag(TransportTrace::class.java,trace)
             val transport=when {
-                method=="POST" && path.endsWith("/termproxy") -> consoleClient
+                method!="GET" -> writeClient
                 attempt==1 -> client
                 else -> client.newBuilder().connectionPool(ConnectionPool(0,1,TimeUnit.SECONDS)).build()
             }
@@ -107,6 +107,9 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
                 val retry=attempt==1 && method=="GET" && trace.staleRead(e) && isActive &&
                     !call.isCanceled() && System.nanoTime()<deadline
                 Diagnostics.event("$method $operation ${failureType(e)} ${trace.summary()} retry=$retry")
+                if (method!="GET" && operation !in setOf("AUTH","TERM_PROXY") && trace.uncertainWrite(e)) {
+                    throw IOException("Ergebnis unklar (${failureType(e)}). Vor erneutem Ausführen Tasks und aktuellen Zustand prüfen.", e)
+                }
                 if (!retry) throw e
                 attempt++
             }

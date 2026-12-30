@@ -12,10 +12,11 @@ fun createGuest(node: JSONObject, vm: Boolean): Action {
     return if(vm) Action("VM erstellen",node.base+"/qemu",fixed=mapOf("scsihw" to "virtio-scsi-pci",
         "ostype" to "l26","boot" to "order=scsi0;ide2"),inputs=common + listOf(
         Input("scsi0","Storage:GiB","local-lvm:32"),
-        Input("ide2","ISO inkl. media=cdrom","local:iso/linux.iso,media=cdrom"),
+        Input("ide2","CD-ROM · ISO-Pfad oder leerer Schacht","none,media=cdrom"),
         Input("net0","Netzwerk","virtio,bridge=vmbr0")))
     else Action("LXC erstellen",node.base+"/lxc",fixed=mapOf("unprivileged" to "1"),inputs=common + listOf(
         Input("ostemplate","Template · local:vztmpl/…"),
+        Input("ostype","Systemtyp · leer für automatische Erkennung",optional=true),
         Input("rootfs","Storage:GiB","local-lvm:8"),
         Input("net0","Netzwerk","name=eth0,bridge=vmbr0,ip=dhcp"),
         Input("password","Root-Passwort")))
@@ -53,7 +54,7 @@ fun actions(r: JSONObject, config: JSONObject): List<Action> = buildList {
             Input("ide2","CD-ROM · ide2",config.str("ide2"),true)))
         edit("Cloud-Init", listOf("ciuser","ipconfig0","nameserver","searchdomain").map { Input(it,it,config.str(it),true) })
     }
-    val slots = config.keys().asSequence().filter { it.matches(Regex("(net|scsi|virtio|sata|ide|mp|usb|hostpci)[0-9]+|rootfs")) }.sorted()
+    val slots = config.keys().asSequence().filter { it.matches(Regex("(net|scsi|virtio|sata|ide|mp|usb|hostpci)[0-9]+|serial[0-3]|rootfs")) }.sorted()
     slots.forEach { key -> edit("$key ändern",listOf(Input(key,key,config.str(key)))) }
     add(Action("Gerät hinzufügen","$b/config","PUT",digest,listOf(Input("_key","Freier Slot · net1, scsi1, mp0 …"),
         Input("_value","Proxmox-Konfiguration"))))
@@ -67,19 +68,49 @@ fun Action.params(values: Map<String,String>, config: JSONObject): Map<String,St
     val result = fixed.toMutableMap()
     for (field in inputs) {
         val value = values[field.key].orEmpty()
-        if (field.optional && value.isBlank()) continue
+        if (field.optional && value.isBlank()) {
+            if (path.endsWith("/config") && field.initial.isNotBlank()) {
+                result["delete"]=listOfNotNull(result["delete"],field.key).joinToString(",")
+            }
+            continue
+        }
         require(value.isNotBlank()) { "${field.label} fehlt" }
-        if (field.key in setOf("vmid","newid")) require((value.toIntOrNull() ?: 0)>=100) { "ID muss mindestens 100 sein" }
+        if (field.key in setOf("vmid","newid")) {
+            val ids = if (path == "/cluster/backup") value.split(',').map { it.trim() } else listOf(value)
+            require(ids.all { it.toIntOrNull() in 100..999999999 && it.all(Char::isDigit) }) {
+                "Gültige Gast-IDs von 100 bis 999999999 eingeben"
+            }
+            result[field.key]=ids.map { it.toInt() }.distinct().joinToString(",")
+            continue
+        }
         if (field.key in setOf("cores","memory")) require((value.toIntOrNull() ?: 0)>0) { "Positive Zahl erforderlich" }
         if (!field.key.startsWith("_")) result[field.key]=value
     }
     if (inputs.any { it.key=="_key" }) {
         val slot=values.getValue("_key")
-        require(slot.matches(Regex("(net|scsi|virtio|sata|ide|mp|usb|hostpci)[0-9]+")) && !config.has(slot)) {
+        require(slot.matches(Regex("(net|scsi|virtio|sata|ide|mp|usb|hostpci)[0-9]+|serial[0-3]")) && !config.has(slot)) {
             "Ungültiger oder bereits belegter Slot"
         }
         result[slot]=values.getValue("_value")
     }
     require(inputs.isEmpty() || result!=fixed) { "Keine Werte eingegeben" }
     return result
+}
+
+fun taskPath(result: Any?): String? {
+    val upid=result as? String ?: return null
+    if (!upid.startsWith("UPID:")) return null
+    val node=upid.removePrefix("UPID:").substringBefore(':')
+    if (!node.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9.-]*"))) return null
+    return "/nodes/${node.segment()}/tasks/${upid.segment()}"
+}
+
+fun isContainerBackup(item: JSONObject): Boolean {
+    val location=item.str("volid").substringAfter(':')
+    return when(item.str("subtype")) {
+        "lxc","ct" -> true
+        "qemu","vm" -> false
+        else -> location.substringAfterLast('/').startsWith("vzdump-lxc-") ||
+            location.startsWith("backup/ct/")
+    }
 }

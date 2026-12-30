@@ -57,7 +57,7 @@ class PooledReadTest {
             it.api.request("/nodes/test/termproxy","POST")
             assertEquals(3,it.count.get())
             assertEquals(3,it.accepted.get())
-            assertFalse(it.api.consoleClient.retryOnConnectionFailure)
+            assertFalse(it.api.writeClient.retryOnConnectionFailure)
         }
     }
 
@@ -84,7 +84,7 @@ class PooledReadTest {
     }
 
     @Test fun noRetryAfterHeadersOrOnWrites() = runBlocking {
-        for(method in listOf("GET","POST","PUT","DELETE")) Endpoint(partial=method=="GET").use {
+        for(method in listOf("GET","POST","PUT","DELETE")) Endpoint(partial=method=="GET",failAgain=method!="GET").use {
             it.api.request("/cluster/tasks")
             assertTrue(runCatching { it.api.request("/nodes/test/status",method) }.isFailure)
             assertEquals(2,it.count.get())

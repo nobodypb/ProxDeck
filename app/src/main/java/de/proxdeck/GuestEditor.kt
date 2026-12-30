@@ -75,7 +75,7 @@ internal fun updateProperty(original:String,key:String,value:String):String {
         if(r.kind=="qemu" && props["media"]!="cdrom") {
             Flag("Discard",props["discard"]=="on") {set("discard",if(it) "on" else "ignore")}
         }
-        if(r.kind=="qemu" || f.key.startsWith("mp")) {
+        if((r.kind=="qemu" && props["media"]!="cdrom") || f.key.startsWith("mp")) {
             Flag("In Backups einschließen",props["backup"]?.let {it=="1"} ?: (r.kind=="qemu")) {
                 set("backup",if(it) "1" else "0")
             }
@@ -110,7 +110,7 @@ internal fun updateProperty(original:String,key:String,value:String):String {
                         val before=f.initial.ifBlank {"Standard"}
                         val next=fields[f.key].orEmpty()
                         Muted(f.label)
-                        if(editing) Text("$before   →   $next") else Text(next.ifEmpty {"–"})
+                        if(editing) Text("$before   →   ${if(f.optional && next.isBlank()) "Entfernen" else next}") else Text(next.ifEmpty {"–"})
                     }
                 }
                 if(editing) Muted("Einige Änderungen werden erst nach einem Neustart wirksam.")
@@ -152,7 +152,7 @@ internal fun updateProperty(original:String,key:String,value:String):String {
                         try {
                             val result=api.request(a.path,a.method,data)
                             done()
-                            d.message=if(result is String && result.startsWith("UPID:")) "Auftrag angenommen. Status unter Tasks." else "Anfrage erfolgreich."
+                            d.reportAction(api,a.title,result)
                         } catch(e:Exception) {error=e.message ?: "Anfrage fehlgeschlagen"}
                     }
                 } catch(e:Exception) {error=e.message ?: "Eingaben prüfen"}

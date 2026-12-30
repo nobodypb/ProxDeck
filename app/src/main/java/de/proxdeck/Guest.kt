@@ -39,6 +39,7 @@ import org.json.JSONObject
                       error:String,reload:()->Unit,select:(Action)->Unit) {
     val vm=r.kind=="qemu"
     val running=r.str("status")=="running"
+    val template=listOf(config,r).any { it.str("template") in setOf("1","true") }
     val b=r.base
     val items=actions(r,config)
     fun choose(path:String)=select(items.first {it.path==path})
@@ -97,13 +98,13 @@ import org.json.JSONObject
                             if(running) {
                                 OptionRow("Herunterfahren","Betriebssystem geordnet beenden") {choose("$b/status/shutdown")}
                                 OptionRow("Neu starten") {choose("$b/status/reboot")}
-                            } else OptionRow("Starten") {choose("$b/status/start")}
+                            } else if(!template) OptionRow("Starten") {choose("$b/status/start")}
                             OptionRow("Migrieren","Von ${r.node} auf einen anderen Node") {choose("$b/migrate")}
                             OptionRow("Klonen","Vollständige Kopie erstellen") {choose("$b/clone")}
                         }
                         Panel {
                             Reports(d,listOf("Konfiguration" to "$b/config","Status" to "$b/status/current"))
-                            OptionRow("In Template umwandeln",danger=true) {choose("$b/template")}
+                            if(!template && !running) OptionRow("In Template umwandeln",danger=true) {choose("$b/template")}
                             if(running) OptionRow("Sofort stoppen",danger=true) {choose("$b/status/stop")}
                             OptionRow("Gast löschen",danger=true) {choose(b)}
                         }
@@ -137,7 +138,7 @@ import org.json.JSONObject
                         }
                         Panel {
                             Heading("Laufwerke")
-                            devices.filter {it !in nets}.forEach { a ->
+                            devices.filter {it !in nets && !it.inputs.first().key.matches(Regex("(usb|hostpci|serial)[0-9]+"))}.forEach { a ->
                                 val f=a.inputs.first()
                                 val props=properties(f.initial)
                                 val size=props["size"]
@@ -147,6 +148,18 @@ import org.json.JSONObject
                                         inputs=listOf(Input("disk","Gerät",f.key),Input("size","Zuwachs","+4G")),target="Aktuell $size"))}) {
                                         Text("+  ${f.key} vergrößern")
                                     }
+                                }
+                            }
+                        }
+                        Panel {
+                            Heading("Weitere Geräte")
+                            devices.filter { it.inputs.first().key.matches(Regex("(usb|hostpci|serial)[0-9]+")) }.forEach { a ->
+                                val f=a.inputs.first()
+                                OptionRow(f.key,f.initial) { select(a) }
+                            }
+                            if (vm && !config.has("serial0")) {
+                                OptionRow("Serielle Konsole einrichten","serial0 als Socket. Die Ausgabe muss im Gast aktiviert sein.") {
+                                    edit("Serielle Konsole",Input("serial0","Schnittstelle","socket"))
                                 }
                             }
                             OptionRow("Gerät hinzufügen") {select(items.first {it.inputs.firstOrNull()?.key=="_key"})}

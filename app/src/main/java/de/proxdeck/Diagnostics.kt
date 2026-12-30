@@ -59,6 +59,9 @@ internal class TransportTrace(private val requestId:Long,private val attempt:Int
     private var connectionId=0L
     private var idleMillis=-1L
     private var protocol="unknown"
+    fun uncertainWrite(error:Exception) = phase in setOf("WAIT","BODY") &&
+        (error is ApiError && error.code in setOf(502,503,504,596) ||
+            error is IOException && error !is ApiError && error !is SSLException)
     fun staleRead(error:Exception) = mode=="pooled" && phase=="WAIT" &&
         failureType(error)=="EOF" && error is IOException && error !is javax.net.ssl.SSLException
 

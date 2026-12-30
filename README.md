@@ -1,6 +1,14 @@
 # ProxDeck für Android
 
-Lokaler Android-Client für Proxmox VE. Testversion 0.3.1, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+Lokaler Android-Client für Proxmox VE. Testversion 0.4.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+
+## Änderungen in 0.4.0
+
+- ProxDeck verwendet für Änderungen und Anmeldungen frische Verbindungen. Bei einem Abbruch nach dem Absenden zuerst unter Tasks und am Ziel prüfen, ob Proxmox den Auftrag ausgeführt hat. Die App wiederholt Schreibzugriffe nicht automatisch.
+- Für Aufträge mit UPID fragt ProxDeck während der Sitzung bis zu zehn Minuten den Status ab und aktualisiert die Detailansicht. Die Aufgabe läuft auf dem Server weiter, wenn die App geschlossen wird.
+- Im Backup-Plan sind mehrere Gast-IDs möglich, etwa `101, 102`. Eine VM kann ohne Installationsmedium erstellt werden. Beim LXC kann der Systemtyp explizit gesetzt werden.
+- Unter Hardware lassen sich serielle Schnittstellen einrichten. Für eine nutzbare VM-Konsole ist zusätzlich eine serielle Ausgabe im Gast erforderlich. Vor der ersten Eingabe die Startmeldung abwarten.
+- Werden bestehende optionale Werte für Boot, ISO oder Cloud-Init geleert, zeigt die Vorschau die Entfernung an. Das Löschen der Konfigurationsoption entfernt keine ISO-Datei aus dem Storage.
 
 ## Erste Anmeldung
 
@@ -65,7 +73,7 @@ Unter `app/build/outputs/apk/` liegen getrennte Pakete je Architektur und ein un
 
 ## Prüfumfang und offene Abnahme
 
-Die JVM-Tests starten drei lokale HTTPS-Endpunkte mit getrennten Schlüsseln und simulierten Proxmox-Antworten. Sie prüfen den ersten Kontakt, bestätigte Verbindungen, Zertifikatstausch und einen falschen Hostnamen. Dafür läuft kein echtes Proxmox oder Corosync. Die folgende Matrix ist die Checkliste für eine Testinstallation mit VE 8 und 9. Sämtliche Gerätetests und Live-Vergleiche sind offen. Keine Garantie vollständiger Funktionsparität.
+Die JVM-Tests starten drei lokale HTTPS-Endpunkte mit getrennten Schlüsseln und simulierten Proxmox-Antworten. Sie prüfen den ersten Kontakt, bestätigte Verbindungen, Zertifikatstausch und einen falschen Hostnamen. Dafür läuft kein echtes Proxmox oder Corosync. Die folgende Matrix ist die Checkliste für eine Testinstallation mit VE 8 und 9. Im separaten VE-9.2-Labor wurden unter anderem TOTP, API-Aufträge, Snapshots, Wiederherstellungen und Offline-Migrationen getestet. VE 8 und physische Geräte sind offen. Keine Garantie vollständiger Funktionsparität.
 
 | Bereich | App | Prüfung im Testcluster |
 |---|---|---|

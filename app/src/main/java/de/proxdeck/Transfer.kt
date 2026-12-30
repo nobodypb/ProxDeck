@@ -31,8 +31,8 @@ import org.json.JSONObject
             }
             val body=MultipartBody.Builder().setType(MultipartBody.FORM)
                 .addFormDataPart("content","iso").addFormDataPart("filename",name,file).build()
-            api.request(storage.base+"/upload","POST",upload=body)
-            d.message="Upload übermittelt. Status unter Tasks prüfen."
+            val result=api.request(storage.base+"/upload","POST",upload=body)
+            d.reportAction(api,"ISO hochladen",result)
         }
     }
     Panel {

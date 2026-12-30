@@ -33,8 +33,7 @@ import org.json.*
             try {
                 val response = api.request(action.path,action.method,action.params(fields,config))
                 done()
-                d.message=if(response is String && response.startsWith("UPID:"))
-                    "Auftrag angenommen. Fortschritt unter Tasks." else "Anfrage erfolgreich."
+                d.reportAction(api,action.title,response)
             } catch (e: Exception) { error=e.message ?: "Fehler" }
         }
     },enabled=!d.busy) {Text("Ausführen")}},dismissButton={TextButton(done,enabled=!d.busy) {Text("Abbrechen")}})
@@ -75,7 +74,7 @@ import org.json.*
     var services by remember(b) { mutableStateOf(false) }
     var action by remember(b) { mutableStateOf<Action?>(null) }
     var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(b,reload) {
+    LaunchedEffect(b,reload,d.taskRevision) {
         try {
             error=""
             if(r.guest) {
@@ -137,7 +136,7 @@ import org.json.*
                     Text(vol)
                     Muted("%.2f GiB".format(item.optDouble("size",0.0)/1073741824))
                     if (item.str("content")=="backup") {
-                        val lxc=vol.contains("lxc") || item.str("subtype")=="lxc"
+                        val lxc=isContainerBackup(item)
                         OutlinedButton({
                             val node="/nodes/${r.node.segment()}"
                             action=Action("Als neuen Gast wiederherstellen",if(lxc) "$node/lxc" else "$node/qemu",
