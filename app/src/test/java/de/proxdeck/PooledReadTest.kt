@@ -33,7 +33,7 @@ class PooledReadTest {
                                     while(!input.readLine().isNullOrEmpty()) {}
                                     val n=count.incrementAndGet()
                                     val body="""{"data":[]}"""
-                                    if(n==2 || (connection>1 && failAgain)) {
+                                    if((n==2 && connection==1) || (connection>1 && failAgain)) {
                                         if(partial) it.getOutputStream().write(
                                             "HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{".toByteArray())
                                         break
@@ -48,6 +48,17 @@ class PooledReadTest {
             }
         }
         override fun close() {api.close();server.close()}
+    }
+
+    @Test fun consoleTicketsAvoidIdlePool() = runBlocking {
+        Endpoint().use {
+            it.api.request("/cluster/status")
+            it.api.request("/nodes/test/termproxy","POST")
+            it.api.request("/nodes/test/termproxy","POST")
+            assertEquals(3,it.count.get())
+            assertEquals(3,it.accepted.get())
+            assertFalse(it.api.consoleClient.retryOnConnectionFailure)
+        }
     }
 
     @Test fun retryOnReusedConnection() = runBlocking {

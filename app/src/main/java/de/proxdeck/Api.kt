@@ -37,6 +37,11 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
         .connectTimeout(10,TimeUnit.SECONDS).readTimeout(45,TimeUnit.SECONDS)
         .eventListenerFactory { it.request().tag(TransportTrace::class.java) ?: EventListener.NONE }
         .retryOnConnectionFailure(false).pingInterval(20,TimeUnit.SECONDS).build()
+    // A console ticket is created by a non-idempotent POST. Never reuse an idle
+    // API socket for it or for the WebSocket upgrade that follows it.
+    internal val consoleClient by lazy {
+        client.newBuilder().connectionPool(ConnectionPool(0,1,TimeUnit.SECONDS)).build()
+    }
     @Volatile private var auth: Auth? = null
     val cookie get() = "PVEAuthCookie=" + checkNotNull(auth).ticket
     fun url(path: String, params: Map<String,String> = emptyMap()): HttpUrl {
@@ -79,8 +84,11 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
             ensureActive()
             val trace=TransportTrace(id,attempt)
             req.tag(TransportTrace::class.java,trace)
-            val transport=if (attempt==1) client else client.newBuilder()
-                .connectionPool(ConnectionPool(0,1,TimeUnit.SECONDS)).build()
+            val transport=when {
+                method=="POST" && path.endsWith("/termproxy") -> consoleClient
+                attempt==1 -> client
+                else -> client.newBuilder().connectionPool(ConnectionPool(0,1,TimeUnit.SECONDS)).build()
+            }
             val call=transport.newCall(req.build())
             if (method=="GET") call.timeout().deadlineNanoTime(deadline)
             try {
