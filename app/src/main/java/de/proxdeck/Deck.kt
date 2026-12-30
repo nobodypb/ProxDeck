@@ -75,6 +75,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     var selected by mutableStateOf<JSONObject?>(null)
     var web by mutableStateOf<Web?>(null)
     var message by mutableStateOf("")
+    var tasksRestricted by mutableStateOf(false)
     var warning by mutableStateOf("")
     var busy by mutableStateOf(false)
     val shells = mutableStateListOf<Shell>()
@@ -214,9 +215,12 @@ class Deck(val app: Application): AndroidViewModel(app) {
         previousTraffic = now to traffic
         history = (history + listOf(listOf(nodes.map { it.optDouble("cpu",0.0) }.average()
             .takeIf { it.isFinite() } ?: 0.0,fraction("mem","maxmem"),fraction("disk","maxdisk"),rate))).takeLast(60)
-        cluster = client.request("/cluster/status").rows()
-        tasks = client.request("/cluster/tasks").rows().sortedByDescending { it.optLong("starttime") }
-        warning = ""
+        val status = optionalReport { client.request("/cluster/status").rows() }
+        cluster = status.orEmpty()
+        val recent = optionalReport { client.request("/cluster/tasks").rows() }
+        tasksRestricted = recent == null
+        tasks = recent.orEmpty().sortedByDescending { it.optLong("starttime") }
+        warning = if (status == null) "Clusterstatus ohne Sys.Audit nicht sichtbar" else ""
     }
     fun favoriteKey(r: JSONObject) = "${api?.host}|${api?.user}|${r.str("id")}"
     fun open(r: JSONObject) {
@@ -304,6 +308,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
         previousTraffic = null
         cluster = emptyList()
         tasks = emptyList()
+        tasksRestricted = false
         warning = ""
         CookieManager.getInstance().removeAllCookies(null)
         WebStorage.getInstance().deleteAllData()
@@ -313,3 +318,9 @@ class Deck(val app: Application): AndroidViewModel(app) {
         logout()
     }
 }
+
+internal suspend fun <T> optionalReport(load: suspend () -> T): T? =
+    try { load() } catch (e: ApiError) {
+        if (e.code != 403) throw e
+        null
+    }

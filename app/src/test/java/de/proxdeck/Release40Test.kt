@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class Release40Test {
+    @Test fun restrictedReports() {
+        kotlinx.coroutines.runBlocking {
+            assertNull(optionalReport<Int> { throw ApiError(403, "denied") })
+            assertEquals(42, optionalReport { 42 })
+        }
+        for (code in listOf(401, 596)) {
+            assertThrows(ApiError::class.java) {
+                kotlinx.coroutines.runBlocking { optionalReport<Int> { throw ApiError(code, "error") } }
+            }
+        }
+    }
     @Test fun backupIds() {
         val action=Action("Plan","/cluster/backup",inputs=listOf(Input("vmid","IDs")))
         fun ids(s:String, a:Action=action)=a.params(mapOf("vmid" to s),JSONObject())["vmid"]

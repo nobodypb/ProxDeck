@@ -156,6 +156,7 @@ import org.json.*
     var selected by remember { mutableStateOf<JSONObject?>(null) }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item { Heading("Aufgaben") }
+        if (d.tasksRestricted) item { Muted("Keine Berechtigung für die Aufgabenliste") }
         items(d.tasks) { task ->
             Panel {
                 Text("${task.kind}  ·  ${task.str("id")}  ·  ${task.node}")

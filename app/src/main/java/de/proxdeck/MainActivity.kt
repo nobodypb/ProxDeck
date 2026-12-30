@@ -261,11 +261,18 @@ fun JSONObject.title() = when {
                 color=if(quorum==0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)
             Text("${nodes.count { it.str("status")=="online" }} / ${nodes.size} Nodes online",
                 style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-            Muted("${guests.count { it.str("status")=="running" }} von ${guests.size} Gästen aktiv   ·   ${d.tasks.count { !it.has("endtime") }} laufende Tasks")
+            Muted("${guests.count { it.str("status")=="running" }} von ${guests.size} Gästen aktiv " +
+                if (d.tasksRestricted) "· Tasks eingeschränkt" else "·   ${d.tasks.count { !it.has("endtime") }} laufende Tasks")
         }
         Panel {
             Text("Auslastung",fontWeight=FontWeight.Bold)
             listOf("CPU","RAM","Systemdisk","Gäste I/O").forEachIndexed { i,label ->
+                val metric = listOf("cpu","mem","disk","netin")[i]
+                val sources = if (i == 3) guests else nodes.filter { it.str("status") == "online" }
+                if (sources.isEmpty() || sources.any { it.isNull(metric) }) {
+                    Muted("$label · keine Messdaten")
+                    return@forEachIndexed
+                }
                 val scale = if (i==3) (d.history.maxOfOrNull { it[i] } ?: 1.0).coerceAtLeast(0.01) else 1.0
                 val values = d.history.map { (it[i]/scale).toFloat().coerceIn(0f,1f) }
                 val color = if(i==1) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
