@@ -1,3 +1,6 @@
+import com.android.build.api.instrumentation.*
+import org.objectweb.asm.*
+
 plugins {
     id 'com.android.application' version '8.13.2'
     id 'org.jetbrains.kotlin.android' version '2.3.10'
@@ -10,10 +13,12 @@ android {
         applicationId 'de.proxdeck'
         minSdk 29
         targetSdk 36
-        versionCode 7
-        versionName '0.4.0'
+        versionCode 8
+        testInstrumentationRunner "de.proxdeck.InputProbe"
+        versionName '0.5.0'
     }
     buildTypes {
+        debug { applicationIdSuffix ".debug" }
         release {
             minifyEnabled true
             shrinkResources true
@@ -50,4 +55,47 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20250107'
+}
+
+// termlib 0.0.19 uses an internal Android View which bypasses Compose keyboard
+// options. Keep its IME and key handling, applying our policy before returning
+// its InputConnection. Recheck this hook when updating termlib.
+abstract class TerminalInputFactory implements AsmClassVisitorFactory<InstrumentationParameters.None> {
+    @Override boolean isInstrumentable(ClassData data) {
+        return data.className == 'org.connectbot.terminal.ImeInputView'
+    }
+    @Override ClassVisitor createClassVisitor(ClassContext context, ClassVisitor next) {
+        return new TerminalInputVisitor(next)
+    }
+}
+class TerminalInputVisitor extends ClassVisitor {
+    boolean found
+    TerminalInputVisitor(ClassVisitor next) { super(Opcodes.ASM9, next) }
+    @Override MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] errors) {
+        def next = super.visitMethod(access, name, desc, sig, errors)
+        if (name != 'onCreateInputConnection' || desc != '(Landroid/view/inputmethod/EditorInfo;)Landroid/view/inputmethod/InputConnection;') return next
+        found = true
+        return new TerminalConnectionVisitor(next)
+    }
+    @Override void visitEnd() {
+        if (!found) throw new GradleException('Review termlib IME configuration')
+        super.visitEnd()
+    }
+}
+class TerminalConnectionVisitor extends MethodVisitor {
+    TerminalConnectionVisitor(MethodVisitor next) { super(Opcodes.ASM9, next) }
+    @Override void visitInsn(int opcode) {
+        if (opcode == Opcodes.ARETURN) {
+            super.visitVarInsn(Opcodes.ALOAD, 1)
+            super.visitMethodInsn(Opcodes.INVOKESTATIC, 'de/proxdeck/PrivateInputKt',
+                    'terminalInput', '(Landroid/view/inputmethod/EditorInfo;)V', false)
+        }
+        super.visitInsn(opcode)
+    }
+}
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.instrumentation.transformClassesWith(TerminalInputFactory, InstrumentationScope.ALL) {}
+        variant.instrumentation.setAsmFramesComputationMode(FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS)
+    }
 }

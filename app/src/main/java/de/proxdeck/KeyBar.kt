@@ -29,11 +29,21 @@ import org.connectbot.terminal.VTermKey as K
         active -> Color(0xFF60DBCA)
         else -> Color(0xFF1B454F)
     }
-    Box(Modifier.weight(weight).height(40.dp).background(background)
+    Box(Modifier.weight(weight).height(48.dp).background(background)
         .semantics {
             role=Role.Button
             selected=active
-            if (locked) stateDescription="Festgestellt"
+            if (locked) stateDescription="Festgestellt" else if(active) stateDescription="Aktiv"
+            contentDescription=when(label) {
+                "⌨" -> "Android-Tastatur umschalten"
+                "↑" -> "Pfeil hoch"
+                "↓" -> "Pfeil runter"
+                "←" -> "Pfeil links"
+                "→" -> "Pfeil rechts"
+                "BLDO" -> "Bild auf"
+                "BLDU" -> "Bild ab"
+                else -> label
+            }
             onClick { tap(); true }
             if (hold!=null) onLongClick { longTap?.invoke(); true }
         }
@@ -59,6 +69,9 @@ import org.connectbot.terminal.VTermKey as K
             )
         },contentAlignment=Alignment.Center) {
         val ink=if(active && !down) Color(0xFF062C36) else Color(0xFFF1F2ED)
+        if (locked) Canvas(Modifier.align(Alignment.TopEnd).padding(4.dp).size(7.dp)) {
+            drawCircle(ink)
+        }
         if(label=="⌨") {
             Canvas(Modifier.size(21.dp,15.dp).semantics {contentDescription="Android-Tastatur umschalten"}) {
                 val u=size.width/13
@@ -80,7 +93,7 @@ private val specialKeys = mapOf(
     "↵" to K.ENTER, "⌫" to K.BACKSPACE
 ) + (1..12).associate { "F$it" to K.FUNCTION_0+it }
 
-@Composable fun KeyBar(s: Shell, keys: List<String>, keyboard: ()->Unit) {
+@Composable fun KeyBar(s: Shell, keys: List<String>, large:Boolean, keyboard: ()->Unit) {
     val m=s.mods
     var fn by remember { mutableStateOf(false) }
     @Composable fun RowScope.keyCap(name:String,weight:Float=1f) {
@@ -96,25 +109,19 @@ private val specialKeys = mapOf(
         }
     }
     Column(Modifier.fillMaxWidth().background(Color(0xFF1B454F))) {
-        Row(Modifier.fillMaxWidth()) {
-            if(fn) {
-                for(i in 1..7) keyCap("F$i")
-            } else {
-                // Three punctuation keys occupy exactly the same space as CTRL and ALT below.
-                keys.take(8).forEachIndexed { index,name -> keyCap(name,if(index in 1..3) 2f/3f else 1f) }
+        keyRows(keys,large,fn).forEachIndexed { row, names ->
+            Row(Modifier.fillMaxWidth()) {
+                names.forEachIndexed { i,name ->
+                    when(name) {
+                        "FN" -> Cap("FN",active=fn) { fn=!fn }
+                        "⌨" -> Cap("⌨",action=keyboard)
+                        else -> keyCap(name,if(!large && !fn && row==0 && i in 1..3) 2f/3f else 1f)
+                    }
+                }
             }
-            Cap("FN",active=fn) { fn=!fn }
-        }
-        Row(Modifier.fillMaxWidth()) {
-            if(fn) {
-                for(i in 8..12) keyCap("F$i")
-                keyCap("Ins")
-                keyCap("Del")
-            } else keys.drop(8).take(7).forEach {keyCap(it)}
-            Cap("⌨",action=keyboard)
         }
         if(fn) Row(Modifier.horizontalScroll(rememberScrollState())) {
-            val extra=(listOf("⇧","↵","⌫")+keys.drop(15)).distinct().filter { it !in listOf("Ins","Del") && !it.matches(Regex("F[0-9]+")) }
+            val extra=(listOf("⇧","↵","⌫")+keys.drop(15)).distinct().filter { it !in keyRows(keys,large,true).flatten() && !it.matches(Regex("F[0-9]+")) }
             extra.forEach { name -> Row(Modifier.width(46.dp)) {keyCap(name)} }
         }
     }

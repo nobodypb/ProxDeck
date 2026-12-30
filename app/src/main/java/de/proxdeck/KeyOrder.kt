@@ -26,8 +26,9 @@ internal fun swapKeys(keys:List<String>,first:String,second:String):List<String>
     var selected by remember(d.symbols) { mutableStateOf<String?>(null) }
     val keys=orderedKeys(d.keyOrder,d.symbols)
     Muted("Zusatztastatur")
-    Text((keys.take(8)+"FN").joinToString("  "),style=MaterialTheme.typography.labelSmall)
-    Text((keys.drop(8).take(7)+"⌨").joinToString("  "),style=MaterialTheme.typography.labelSmall)
+    keyRows(keys,d.largeKeys,false).forEach { row ->
+        Text(row.joinToString("  "),style=MaterialTheme.typography.labelSmall)
+    }
     OutlinedButton({ open=!open; selected=null }) {Text(if(open) "Fertig" else "Tasten anordnen")}
     if (!open) return
     Muted(selected?.let {"$it ausgewählt. Tippe auf die Taste, mit der du tauschen möchtest."}
@@ -54,4 +55,14 @@ internal fun swapKeys(keys:List<String>,first:String,second:String):List<String>
         }
     }
     TextButton({ selected=null; d.keyOrder=emptyList(); d.save() }) {Text("Standardreihenfolge wiederherstellen")}
+}
+
+internal fun keyRows(keys:List<String>,large:Boolean,fn:Boolean):List<List<String>> {
+    val f=(1..12).map { "F$it" }
+    if (fn && large) return f.chunked(6)+listOf(listOf("Ins","Del","↵","⌫","FN","⌨"))
+    if (fn) return listOf(f.take(7)+"FN", f.drop(7)+listOf("Ins","Del","⌨"))
+    if (!large) return listOf(keys.take(8)+"FN",keys.drop(8).take(7)+"⌨")
+    val extra=listOf("↵","⌫","⇧","Ins","Del").firstOrNull { it !in keys.take(15) } ?: keys[15]
+    return listOf(listOf(0,1,2,3,5).map {keys[it]}+"FN",
+        keys.subList(8,14),listOf(keys[4],keys[6],keys[7],keys[14],extra,"⌨"))
 }

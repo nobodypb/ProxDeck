@@ -1,6 +1,14 @@
 # ProxDeck für Android
 
-Lokaler Android-Client für Proxmox VE. Testversion 0.4.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+Lokaler Android-Client für Proxmox VE. Version 0.5.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+
+## Änderungen in 0.5.0
+
+- Passwort und TOTP verwenden Android-Passwortfelder. Für Passwörter und die native Shell fordert ProxDeck die Tastatur auf, keine Wortvorschläge zu machen und keine Eingaben für personalisierte Vorschläge zu lernen. Die Tastatur entscheidet über ihre Werkzeugleiste und kann diese Hinweise ignorieren. Vorhandene Wörter im Tastaturwörterbuch werden dadurch nicht gelöscht. In der integrierten Weboberfläche und noVNC steuert die Webseite die Eingabefelder.
+- Die Shell startet mit 10 sp. Unter **Mehr → Terminal** sind 7 bis 18 sp sowie eine dreizeilige Zusatztastatur einstellbar. Einstellungen gelten ab dem nächsten Öffnen der Terminalansicht. Die zweizeilige Anordnung bleibt Standard. Beim Einfügen über die drei Punkte zeigt die App den gesamten Inhalt an und entfernt standardmäßig abschließende Zeilenumbrüche. Innere Zeilenumbrüche können Befehle ausführen. Die direkte Zwischenablage einer Android-Tastatur läuft außerhalb dieser Vorschau.
+- Unter **Inventar → + Erstellen** oder auf einem Knoten führt ein Assistent durch Gasttyp, Ziel, Quelle, Ressourcen, Netzwerk und Abschlussprüfung. Freie ID, Storage, Medien und Bridges werden abhängig von den Rechten vorgeschlagen. Fehlende Werte lassen sich manuell ergänzen. Neue LXC-Gäste sind unprivilegiert und verwenden DHCP.
+- Unter **Hardware** ändern die Plus- und Minustasten die CPU und den RAM. Für exakte Werte auf die Beschriftung tippen. Geräte- und Systemänderungen lassen sich im Entwurf sammeln und einzeln zurücknehmen. Beim Speichern werden die betroffenen Felder mit der aktuellen Serverkonfiguration verglichen. Ein Konflikt lässt die Änderungen im Entwurf. Der Entwurf gilt für den Gast auf dem jeweiligen Knoten innerhalb der Sitzung. Die App speichert ihn nicht dauerhaft. Laufwerke werden unabhängig davon erweitert.
+- Die Wartung zeigt vor einem Neustart oder Abschalten die sichtbaren laufenden Gäste und den aktuellen Quorumstatus. Aufträge mit UPID haben einen direkten Link zum Protokoll. Die Suche und Position im Inventar bleiben bei der Rückkehr aus den Gastdetails erhalten.
 
 ## Änderungen in 0.4.0
 
@@ -43,7 +51,7 @@ Es werden keine Hostnamen, IP-Adressen, Benutzernamen, URLs, Nutzdaten, Passwör
 ## Bedienung
 
 - **Übersicht** zeigt Cluster, Nodes, Favoriten, Backup-Zeitpläne und Trends der letzten 60 Abrufe. Gäste-I/O schätzt den Netzwerkverkehr aus den Zählerdifferenzen aller sichtbaren Gäste. Neustarts und Migrationen können den Wert verfälschen.
-- **Inventar** durchsucht Ressourcen. Zum Anlegen eines Gastes den Ziel-Node öffnen. Storage-Namen, IDs, ISO-Pfade und Netzwerkkonfiguration an die eigene Umgebung anpassen. Beispielwerte sind keine automatische Erkennung. Die Hardwaremasken verwenden teilweise das Proxmox-Format. Backups unter dem jeweiligen Storage lassen sich als neuer Gast wiederherstellen.
+- **Inventar** durchsucht Ressourcen. Zum Anlegen eines Gastes „+ Erstellen“ wählen und die vorgeschlagenen Werte vor dem Absenden prüfen. Die Hardwaremasken verwenden teilweise das Proxmox-Format. Backups unter dem jeweiligen Storage lassen sich als neuer Gast wiederherstellen.
 - **Gäste** haben die Bereiche Übersicht, Hardware und Sicherung. Zum Ändern den Gast im Inventar öffnen, unter Hardware den Eintrag auswählen, die Vorschau prüfen und speichern. Bei Netzwerkgeräten bleiben nicht bearbeitete Optionen erhalten. Die Größenangabe bei einer Laufwerkserweiterung ist der Zuwachs. Der erweiterte Rohwerteditor setzt Kenntnisse des Proxmox-Formats voraus.
 - **Shell** startet die Proxmox-Node-Shell, LXC-Konsole oder serielle VM-Konsole. Letztere benötigt einen seriellen Port und eine Gastkonfiguration mit serieller Ausgabe. Für grafische VMs unter Inventar die VM und noVNC wählen. Für Node-Shells kann Proxmox zusätzliche Berechtigungen oder ein PAM-Konto verlangen.
 - **Terminal** unterstützt mehrere Tabs, Zoom, Sondertasten und einrastende Modifikatoren für die nächste Eingabe. Kurzes Tippen auf Ctrl, Alt oder Umschalt aktiviert die Taste einmalig. Langes Drücken stellt sie fest, erneutes Tippen löst sie. Halten einer Pfeiltaste wiederholt die Bewegung. FN wechselt zwischen der Hauptbelegung und F1 bis F12, Einfügen, Entfernen und einer horizontal verschiebbaren Zeichenleiste. Das Tastatursymbol blendet die Android-Tastatur um. Über die drei Punkte Auswahl, Zwischenablage, Farben und Bausteine öffnen. Der Plusknopf öffnet die Zielauswahl. Die App hält Sitzungen während der Navigation im Speicher. Android kann den Prozess trotzdem beenden. Nach einem Verbindungsabbruch öffnet „Neu verbinden“ eine neue Sitzung. Für dauerhafte Arbeiten z. B. tmux auf dem Ziel verwenden.
@@ -68,6 +76,15 @@ JDK 21, Android SDK Platform 36 und Build Tools 35.0.0 installieren. ANDROID_HOM
 ```sh
 ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
 ```
+
+Für einen isolierten Android-Test der Eingabefelder auf einem Testgerät die Debug-APK und die Test-APK installieren. Der Test läuft ohne Server oder Zugangsdaten und prüft die tatsächlichen EditorInfo-Werte der Eingabeverbindungen für Passwort, TOTP und Terminal.
+
+```sh
+./gradlew installDebug installDebugAndroidTest
+adb shell am instrument -w de.proxdeck.debug.test/de.proxdeck.InputProbe
+```
+
+Die Terminalbibliothek 0.0.19 erzeugt ihre eigene Android-View. Eine auf diese Klasse begrenzte AGP-Instrumentierung in `app/build.gradle` setzt unmittelbar vor der Rückgabe der InputConnection die Tastaturoptionen aus `PrivateInput.kt`. Beim Aktualisieren von termlib diesen Anschluss prüfen und den Gerätetest wiederholen.
 
 Unter `app/build/outputs/apk/` liegen getrennte Pakete je Architektur und ein universelles Paket. Auf den meisten aktuellen Smartphones genügt arm64-v8a. Die APKs sind eigenständig installierbar. Der Release-Build verwendet R8 und komprimiert DEX und native Bibliotheken. Für die mehrteilige Downloadalternative alle gleichnamigen ZIP-Teile im selben Verzeichnis speichern und die Datei mit Endung .001 mit einem Mehrteil-Entpacker öffnen. Die Release-Ausgabe ist zunächst unsigniert. Über Android Studio oder apksigner mit eigenem Schlüssel signieren. Die bereitgestellte APK ist lokal signiert. Für Updates wird derselbe Schlüssel benötigt. Im ursprünglichen Arbeitsbereich liegen Schlüssel und Passwort in `.signing/` außerhalb der Versionsverwaltung und des Quellarchivs. Beide Dateien sicher und getrennt vom Quellcode aufbewahren. Ein Wechsel des Schlüssels erfordert eine Deinstallation und löscht lokale Einstellungen.
 

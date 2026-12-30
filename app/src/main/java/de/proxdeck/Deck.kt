@@ -60,6 +60,17 @@ class Deck(val app: Application): AndroidViewModel(app) {
     }
     var profiles by mutableStateOf(listOf<Profile>())
     var favorites by mutableStateOf(setOf<String>())
+    var shellSize by mutableIntStateOf(10)
+    var largeKeys by mutableStateOf(false)
+    var inventoryQuery by mutableStateOf("")
+    var inventoryType by mutableStateOf("")
+    var inventoryPosition = androidx.compose.foundation.lazy.LazyListState()
+    val drafts = mutableMapOf<String,HardwareDraft>()
+    val guestTabs = mutableStateMapOf<String,Int>()
+    var shellOrigin: Pair<Int,JSONObject>? = null
+    var notice by mutableStateOf("")
+    var noticePath by mutableStateOf<String?>(null)
+    var showTask by mutableStateOf<String?>(null)
     var keyOrder by mutableStateOf(emptyList<String>())
     var symbols by mutableStateOf("/-|~_:;&*=!$\\<>[]{}")
     var snippets by mutableStateOf(listOf("uptime","df -h","pveversion -v","pct list","qm list"))
@@ -108,6 +119,8 @@ class Deck(val app: Application): AndroidViewModel(app) {
                     fun strings(k: String) = json.getJSONArray(k).let { a -> List(a.length()) { a.getString(it) } }
                     favorites = strings("favorites").toSet()
                     if (json.has("keyOrder")) keyOrder = strings("keyOrder")
+                    shellSize = json.optInt("shellSize",10).coerceIn(7,18)
+                    largeKeys = json.optBoolean("largeKeys",false)
                     symbols = json.optString("symbols",symbols)
                     snippets = strings("snippets")
                 }
@@ -118,6 +131,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     fun save() {
         val json = JSONObject().put("pins",JSONObject(pins)).put("theme",theme).put("lock",lock)
             .put("profiles",JSONArray(profiles.map { JSONObject().put("address",it.address).put("user",it.user) }))
+            .put("shellSize",shellSize).put("largeKeys",largeKeys)
             .put("keyOrder",JSONArray(keyOrder)).put("symbols",symbols).put("favorites",JSONArray(favorites)).put("snippets",JSONArray(snippets)).toString()
         viewModelScope.launch {
             try {
@@ -224,6 +238,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     }
     fun favoriteKey(r: JSONObject) = "${api?.host}|${api?.user}|${r.str("id")}"
     fun open(r: JSONObject) {
+        if (page != 2) shellOrigin = selected?.let { page to it }
         val shell = Shell(r,api!!)
         shells.add(shell)
         active = shell
@@ -262,10 +277,12 @@ class Deck(val app: Application): AndroidViewModel(app) {
         if (client !== api) return
         val path = taskPath(result)
         if (path == null) {
-            message = "$title · Anfrage erfolgreich"
+            noticePath = null
+            notice = "$title · Anfrage erfolgreich"
             return
         }
-        message = "$title · Auftrag läuft. Fortschritt unter Tasks."
+        noticePath = path
+        notice = "$title · Auftrag läuft"
         val watcher = viewModelScope.launch(start=CoroutineStart.LAZY) {
             val outcome = try {
                 withTimeoutOrNull(600_000) {
@@ -285,14 +302,23 @@ class Deck(val app: Application): AndroidViewModel(app) {
                 null -> "$title · Ergebnis offen. Bitte unter Tasks prüfen."
                 else -> "$title · ${outcome.take(250)}"
             }
-            message = if(message.isBlank() || message.startsWith("$title · Auftrag läuft")) note
-                      else "$message\n$note"
+            noticePath = path
+            notice = note
         }
         watchers.add(watcher)
         watcher.invokeOnCompletion { watchers.remove(watcher) }
         watcher.start()
     }
     fun logout() {
+        inventoryQuery = ""
+        inventoryType = ""
+        inventoryPosition = androidx.compose.foundation.lazy.LazyListState()
+        drafts.clear()
+        guestTabs.clear()
+        shellOrigin = null
+        notice = ""
+        noticePath = null
+        showTask = null
         watchers.toList().forEach { it.cancel() }
         if (api!=null) Diagnostics.event("SESSION closed")
         polling?.cancel()

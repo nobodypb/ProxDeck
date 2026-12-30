@@ -89,8 +89,8 @@ class MainActivity: ComponentActivity() {
 @Composable fun Heading(text: String) = Text(text,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
 @Composable fun Muted(text: String) = Text(text,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
 @Composable fun Field(label: String, value: String, secret: Boolean=false, update: (String)->Unit) =
-    OutlinedTextField(value,update,Modifier.fillMaxWidth(),label={Text(label)},singleLine=true,
-        shape=RoundedCornerShape(14.dp),visualTransformation=if(secret) PasswordVisualTransformation() else VisualTransformation.None)
+    if(secret) SecretField(label,value,false,update=update) else OutlinedTextField(value,update,Modifier.fillMaxWidth(),label={Text(label)},singleLine=true,
+        shape=RoundedCornerShape(14.dp))
 @Composable fun Strip(content: @Composable RowScope.()->Unit) =
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp),
         verticalAlignment=Alignment.CenterVertically,content=content)
@@ -158,7 +158,7 @@ class MainActivity: ComponentActivity() {
             Field("Hostname oder IP · Port 8006",address) { address=it; password=""; otp="" }
             Field("Benutzer@Realm",user) { user=it; password=""; otp="" }
             Field("Passwort",password,true) { password=it }
-            Field("TOTP · optional",otp,true) { otp=it }
+            SecretField("TOTP · optional",otp,true) { otp=it }
             Button({ d.login(profile,password,otp.trim()) },
                 Modifier.fillMaxWidth().height(52.dp),enabled=!d.busy && address.isNotBlank() &&
                     '@' in user && password.isNotEmpty()) { Text("Anmelden") }
@@ -190,6 +190,12 @@ class MainActivity: ComponentActivity() {
         when {
             full -> full=false
             r != null -> d.selected=null
+            d.page==2 && d.shellOrigin!=null -> {
+                val (page,guest)=checkNotNull(d.shellOrigin)
+                d.shellOrigin=null
+                d.page=page
+                d.selected=d.resources.firstOrNull { it.str("id")==guest.str("id") }
+            }
             else -> d.page=0
         }
     }
@@ -200,6 +206,27 @@ class MainActivity: ComponentActivity() {
             else Image(painterResource(R.drawable.logo),null,Modifier.size(38.dp))
             Text(d.api!!.host.host,Modifier.weight(1f).padding(start=8.dp),fontWeight=FontWeight.Bold,maxLines=1)
             TextButton({d.desktop()}) { Text("Web-UI ↗") }
+        }
+        if (d.notice.isNotBlank() && !typing && !full) {
+            val current=d.notice
+            val path=d.noticePath
+            if (path==null || current.endsWith("· abgeschlossen")) LaunchedEffect(current,path) {
+                kotlinx.coroutines.delay(5000)
+                if (d.notice==current && d.noticePath==path) d.notice=""
+            }
+            Surface(color=MaterialTheme.colorScheme.secondaryContainer) {
+                Row(Modifier.fillMaxWidth().padding(start=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text(current,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium,maxLines=3,
+                        overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    if(path!=null) TextButton({
+                        d.selected=null
+                        d.page=3
+                        d.showTask=path
+                        d.notice=""
+                    }) { Text("Protokoll") }
+                    IconButton({ d.notice="" }) { Icon(Icons.Default.Close,"Meldung schließen") }
+                }
+            }
         }
         if (d.warning.isNotBlank()) Text(d.warning,Modifier.padding(horizontal=12.dp),color=MaterialTheme.colorScheme.error)
         Box(Modifier.weight(1f)) {
@@ -214,7 +241,7 @@ class MainActivity: ComponentActivity() {
         }
         if (!typing && (!full || !inShell)) NavigationBar(windowInsets=WindowInsets(0)) {
             labels.forEachIndexed { i,name ->
-                NavigationBarItem(d.page==i,{ d.page=i; d.selected=null; full=false },
+                NavigationBarItem(d.page==i,{ d.page=i; d.selected=null; d.shellOrigin=null; full=false },
                     icon={Icon(icons[i],name)},label={Text(name,fontSize=11.sp,maxLines=1)})
             }
         }
@@ -301,21 +328,27 @@ fun JSONObject.title() = when {
 }
 
 @Composable fun Inventory(d: Deck) {
-    var query by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf("") }
+    var create by remember { mutableStateOf(false) }
+    if(create) CreateWizard(d) { create=false }
+    val query=d.inventoryQuery
+    val type=d.inventoryType
+    LaunchedEffect(query,type) { if (d.inventoryPosition.firstVisibleItemIndex>=d.resources.size) d.inventoryPosition.scrollToItem(0) }
     val list = d.resources.filter { (type.isEmpty() || it.kind==type) &&
         (it.title()+" "+it.node+" "+it.str("tags")+" "+it.str("status")).contains(query,true) }
-    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(),state=d.inventoryPosition,contentPadding=PaddingValues(16.dp)) {
         item {
-            Heading("Ressourcen")
-            Field("Name, ID, Node oder Tag",query) { query=it }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+                Text("Inventar",style=MaterialTheme.typography.titleLarge)
+                Button({create=true}) {Text("+ Erstellen")}
+            }
+            Field("Name, ID, Node oder Tag",query) { d.inventoryQuery=it }
             Strip {
                 mapOf("" to "Alle","node" to "Nodes","qemu" to "VM","lxc" to "LXC","storage" to "Storage")
-                    .forEach { (k,v) -> FilterChip(k==type,{type=k},{Text(v)}) }
+                    .forEach { (k,v) -> FilterChip(k==type,{d.inventoryType=k},{Text(v)}) }
             }
-            Muted("Zum Erstellen einer VM oder eines Containers den Ziel-Node öffnen.")
+            if(list.isEmpty()) Muted("Keine passenden Ressourcen")
         }
-        items(list) { Resource(d,it) }
+        items(list,key={it.str("id")}) { Resource(d,it) }
     }
 }
 
@@ -354,6 +387,16 @@ fun JSONObject.title() = when {
     }
     Panel {
         Heading("Terminal")
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("Schriftgröße",Modifier.weight(1f))
+            OutlinedButton({ d.shellSize--; d.save() },enabled=d.shellSize>7) { Text("−") }
+            Text("  ${d.shellSize} sp  ")
+            OutlinedButton({ d.shellSize++; d.save() },enabled=d.shellSize<18) { Text("+") }
+        }
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("Größere Tasten · drei Reihen",Modifier.weight(1f))
+            Switch(d.largeKeys,{d.largeKeys=it;d.save()})
+        }
         KeySettings(d)
         Field("Sondertasten",d.symbols) { d.symbols=it.take(40); d.save() }
         Muted("Befehlsbausteine")

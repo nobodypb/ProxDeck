@@ -88,6 +88,11 @@ internal fun updateProperty(original:String,key:String,value:String):String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun GuestEditor(d:Deck,r:JSONObject,a:Action,config:JSONObject,done:()->Unit) {
     val api=checkNotNull(d.api)
+    val draft=d.drafts.getOrPut(r.base) { HardwareDraft() }
+    val merged=draft.merged(config)
+    val resize=a.path.endsWith("/resize")
+    val disk=a.fixed["disk"].orEmpty()
+    val size=properties(a.target)["size"].orEmpty()
     val fields=remember(a) {mutableStateMapOf<String,String>().apply {a.inputs.forEach {put(it.key,it.initial)}}}
     var review by remember(a) {mutableStateOf(false)}
     var error by remember(a) {mutableStateOf("")}
@@ -100,7 +105,12 @@ internal fun updateProperty(original:String,key:String,value:String):String {
             .padding(start=20.dp,end=20.dp,bottom=22.dp),verticalArrangement=Arrangement.spacedBy(13.dp)) {
             Muted("${r.node}   /   ${r.title()}")
             Heading(if(review) "Änderungen prüfen" else a.title)
-            if(a.target.isNotBlank()) Text(a.target)
+            if(resize) {
+                Text(a.target.substringBefore(','))
+                Text(runCatching {resizeText(disk,size,fields.getValue("size"))}.getOrDefault("Zuwachs prüfen"),
+                    color=MaterialTheme.colorScheme.primary)
+                Muted("Das Laufwerk wird separat erweitert. Das Dateisystem im Gast muss eventuell ebenfalls wachsen.")
+            } else if(a.target.isNotBlank()) Text(a.target)
             if(dangerous) Text("Dieser Vorgang kann Datenverlust verursachen oder unumkehrbar sein.",
                 color=MaterialTheme.colorScheme.error)
             if(review) {
@@ -118,6 +128,12 @@ internal fun updateProperty(original:String,key:String,value:String):String {
                 val v=fields[f.key].orEmpty()
                 val update:(String)->Unit={fields[f.key]=it;error=""}
                 when {
+                    f.key=="_key" -> SlotPicker(r,merged,v) { slot,initial ->
+                        update(slot)
+                        fields["_value"]=initial
+                    }
+                    f.key=="_value" && fields["_key"]?.startsWith("net")==true ->
+                        DeviceOptions(r,f.copy(key=fields.getValue("_key")),v,update)
                     f.key=="cores" || f.key=="memory" -> Amount(f.label,v,f.key=="memory",update)
                     f.key in listOf("onboot","online","restart") -> Flag(f.label.substringBefore(" ("),v=="1") {update(if(it)"1" else "0")}
                     f.key=="size" -> {
@@ -141,28 +157,76 @@ internal fun updateProperty(original:String,key:String,value:String):String {
             if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
             Button({
                 try {
-                    fields.filterKeys {it.matches(Regex("net[0-9]+"))}.values.forEach { raw ->
+                    fields.filterKeys {it.matches(Regex("net[0-9]+")) || (it=="_value" && fields["_key"]?.startsWith("net")==true)}.values.forEach { raw ->
                         properties(raw)["tag"]?.let { require((it.toIntOrNull() ?: 0) in 1..4094) {"VLAN-ID muss zwischen 1 und 4094 liegen."} }
                     }
-                    val data=a.params(fields,config)
-                    if(!review && a.inputs.isNotEmpty()) {
+                    val data=a.params(fields,merged)
+                    if(resize) resizeText(disk,size,fields.getValue("size"))
+                    if(editing) {
+                        val removed=data["delete"].orEmpty().split(',')
+                        data.forEach { (key,value) ->
+                            if(key!="digest" && key!="delete" && (key=="cores" || key=="memory" ||
+                                    a.inputs.none {it.key==key && it.initial==value})) draft.put(config,key,value)
+                        }
+                        removed.filter {it.isNotBlank()}.forEach {draft.put(config,it,"")}
+                        done()
+                    } else if(!review && a.inputs.isNotEmpty()) {
                         review=true
                         error=""
                     } else d.runAction {
                         try {
+                            if(resize) {
+                                val fresh=api.request(r.base+"/config") as JSONObject
+                                require(fresh.str(disk)==a.target && fresh.str("digest")==a.fixed["digest"] && fresh.str("digest").isNotEmpty()) {
+                                    "Konfiguration geändert. Bitte neu laden und Laufwerk erneut auswählen."
+                                }
+                            }
                             val result=api.request(a.path,a.method,data)
                             done()
-                            d.reportAction(api,a.title,result)
+                            d.reportAction(api,r.title()+" · "+a.title,result)
                         } catch(e:Exception) {error=e.message ?: "Anfrage fehlgeschlagen"}
                     }
                 } catch(e:Exception) {error=e.message ?: "Eingaben prüfen"}
             },Modifier.fillMaxWidth().height(52.dp),enabled=!d.busy && (!editing || changed.isNotEmpty()),
                 colors=if(dangerous) ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error) else ButtonDefaults.buttonColors()) {
-                Text(when { !review && a.inputs.isNotEmpty() -> "Weiter zur Prüfung"; editing -> "Änderungen speichern"; else -> a.title })
+                Text(when { editing -> "In den Entwurf übernehmen"; !review && a.inputs.isNotEmpty() -> "Weiter zur Prüfung"; resize -> "$disk um ${fields["size"]?.removePrefix("+")?.removeSuffix("G")} GiB erweitern"; else -> a.title })
             }
             TextButton({if(review) {review=false;error=""} else done()},Modifier.fillMaxWidth(),enabled=!d.busy) {
                 Text(if(review) "Zurück" else "Abbrechen")
             }
         }
     }
+}
+
+internal fun freeSlot(cfg:JSONObject,type:String):String? {
+    val count=when(type) {
+        "serial","ide" -> 4
+        "sata" -> 6
+        "scsi" -> 31
+        "virtio" -> 16
+        "mp" -> 256
+        "hostpci" -> 16
+        "usb" -> 14
+        else -> 32
+    }
+    return (0 until count).map {"$type$it"}.firstOrNull { !cfg.has(it) }
+}
+
+@Composable private fun SlotPicker(r:JSONObject,cfg:JSONObject,current:String,choose:(String,String)->Unit) {
+    val vm=r.kind=="qemu"
+    val types=if(vm) listOf("net","scsi","virtio","sata","ide","serial","usb","hostpci") else listOf("net","mp")
+    Muted("Gerätetyp · nächster freier Anschluss")
+    Strip {
+        types.forEach { type ->
+            val slot=freeSlot(cfg,type)
+            FilterChip(current.startsWith(type),{
+                if(slot!=null) choose(slot,when(type) {
+                    "net" -> if(vm)"virtio,bridge=vmbr0" else "name=eth${slot.drop(3)},bridge=vmbr0,ip=dhcp"
+                    "serial" -> "socket"
+                    else -> ""
+                })
+            },{Text(when(type) {"net"->"Netzwerk";"mp"->"Mountpoint";"serial"->"Seriell";else->type.uppercase()})},enabled=slot!=null)
+        }
+    }
+    if(current.isNotBlank()) Text("Anschluss · $current")
 }

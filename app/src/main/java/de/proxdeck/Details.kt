@@ -12,6 +12,8 @@ import kotlinx.coroutines.*
 import org.json.*
 
 @Composable fun Confirm(d: Deck, action: Action, target: String, config: JSONObject=JSONObject(), done: ()->Unit) {
+    val maintenance=action.fixed["command"] in setOf("reboot","shutdown")
+    val command=if (action.fixed["command"]=="shutdown") "herunterfahren" else "neu starten"
     val fields = remember(action) { mutableStateMapOf<String,String>().apply {
         action.inputs.forEach { put(it.key,it.initial) }
     } }
@@ -20,6 +22,16 @@ import org.json.*
     AlertDialog(onDismissRequest={if(!d.busy) done()},title={Text(action.title)},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)) {
             Text(api.host.host+" · "+target)
+            if (maintenance) {
+                val guests=d.resources.filter {it.guest && it.node==target && it.str("status")=="running"}
+                val cluster=d.cluster.firstOrNull {it.kind=="cluster"}
+                val quorum=when(cluster?.optInt("quorate",-1)) {1->"erreicht";0->"fehlt";else->"unbekannt"}
+                Text("Aktuelles Quorum · $quorum")
+                Text("Sichtbare laufende Gäste · ${guests.size}")
+                guests.forEach {Muted(it.title())}
+                Muted("Die Liste hängt von deinen Rechten ab. Quorum nach dem Ausfall vorab separat prüfen.")
+                Text("Der Knoten wird unerreichbar. Laufende Gäste können unterbrochen werden.",color=MaterialTheme.colorScheme.error)
+            }
             if (action.target.isNotEmpty()) Text(action.target)
             action.inputs.forEach { f ->
                 Field(f.label,fields[f.key].orEmpty(),f.key=="password") { fields[f.key]=it }
@@ -36,7 +48,8 @@ import org.json.*
                 d.reportAction(api,action.title,response)
             } catch (e: Exception) { error=e.message ?: "Fehler" }
         }
-    },enabled=!d.busy) {Text("Ausführen")}},dismissButton={TextButton(done,enabled=!d.busy) {Text("Abbrechen")}})
+    },enabled=!d.busy) {if(maintenance) Text("$target $command",color=MaterialTheme.colorScheme.error)
+        else Text(if(action.method=="DELETE") action.title else "Ausführen")}},dismissButton={TextButton(done,enabled=!d.busy) {Text("Abbrechen")}})
 }
 
 @Composable fun Reports(d: Deck, options: List<Pair<String,String>>) {
@@ -71,6 +84,7 @@ import org.json.*
     var config by remember(b) { mutableStateOf(JSONObject()) }
     var content by remember(b) { mutableStateOf(listOf<JSONObject>()) }
     var error by remember(b) { mutableStateOf("") }
+    var wizard by remember(b) {mutableStateOf<Boolean?>(null)}
     var services by remember(b) { mutableStateOf(false) }
     var action by remember(b) { mutableStateOf<Action?>(null) }
     var reload by remember { mutableIntStateOf(0) }
@@ -111,7 +125,9 @@ import org.json.*
         }
         if (r.kind=="node") Panel {
             Heading("Aktionen")
-            actions(r,config).forEach { a ->
+            Button({wizard=true},Modifier.fillMaxWidth()) { Text("VM erstellen") }
+            OutlinedButton({wizard=false},Modifier.fillMaxWidth()) { Text("LXC erstellen") }
+            actions(r,config).filter {it.path.endsWith("/apt/update")}.forEach { a ->
                 TextButton({action=a},Modifier.fillMaxWidth()) {Text(a.title)}
             }
         }
@@ -125,6 +141,12 @@ import org.json.*
                         TextButton({action=Action("Dienst · $label","$b/services/${name.segment()}/$cmd",target=name)}) {Text(label)}
                     }
                 }
+            }
+        }
+        if(r.kind=="node") Panel {
+            Heading("Wartung")
+            actions(r,config).filter { "command" in it.fixed }.forEach { a ->
+                TextButton({action=a},Modifier.fillMaxWidth()) {Text(a.title,color=MaterialTheme.colorScheme.error)}
             }
         }
         if(r.kind=="storage") {
@@ -149,11 +171,13 @@ import org.json.*
             }
         }
     }
+    wizard?.let { CreateWizard(d,r,it) { wizard=null } }
     action?.let { Confirm(d,it,r.title(),config) { action=null; reload++ } }
 }
 
 @Composable fun Tasks(d: Deck) {
-    var selected by remember { mutableStateOf<JSONObject?>(null) }
+    val direct=d.showTask
+    var selected by remember(direct) { mutableStateOf<JSONObject?>(null) }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item { Heading("Aufgaben") }
         if (d.tasksRestricted) item { Muted("Keine Berechtigung für die Aufgabenliste") }
@@ -165,8 +189,9 @@ import org.json.*
             }
         }
     }
-    selected?.let { t ->
-        val path="/nodes/${t.node.segment()}/tasks/${t.str("upid").segment()}"
+    (direct ?: selected?.let { "/nodes/${it.node.segment()}/tasks/${it.str("upid").segment()}" })?.let { path ->
+        val t=selected ?: d.tasks.firstOrNull { taskPath(it.str("upid"))==path }
+        fun dismiss() { selected=null;d.showTask=null }
         val api=d.api!!
         var log by remember { mutableStateOf("") }
         var running by remember { mutableStateOf(false) }
@@ -182,12 +207,12 @@ import org.json.*
                 } while(running)
             } catch(e: Exception) {log=e.message.orEmpty()}
         }
-        AlertDialog(onDismissRequest={selected=null},title={Text(t.kind)},text={
+        AlertDialog(onDismissRequest={dismiss()},title={Text(t?.kind ?: "Aufgabenprotokoll")},text={
             Text(log,Modifier.verticalScroll(rememberScrollState()),fontFamily=FontFamily.Monospace,fontSize=12.sp)
-        },confirmButton={TextButton({selected=null}) {Text("Schließen")}},dismissButton={
+        },confirmButton={TextButton({dismiss()}) {Text("Schließen")}},dismissButton={
             if(running) TextButton({stop=true}) {Text("Stoppen")}
         })
-        if(stop) Confirm(d,Action("Task abbrechen",path,"DELETE"),t.str("upid")) {stop=false}
+        if(stop) Confirm(d,Action("Task abbrechen",path,"DELETE"),t?.str("upid") ?: path) {stop=false}
     }
 }
 

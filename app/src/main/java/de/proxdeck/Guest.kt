@@ -11,7 +11,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import org.json.JSONObject
 
-@Composable private fun OptionRow(label: String, description: String="", danger: Boolean=false, select: ()->Unit) {
+@Composable internal fun OptionRow(label: String, description: String="", danger: Boolean=false, select: ()->Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick=select).padding(vertical=9.dp),
         verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
@@ -43,15 +43,11 @@ import org.json.JSONObject
     val b=r.base
     val items=actions(r,config)
     fun choose(path:String)=select(items.first {it.path==path})
-    var tab by remember(b) {mutableIntStateOf(0)}
-    var advanced by remember(b) {mutableStateOf(false)}
+    val tab=d.guestTabs[r.str("id")] ?: 0
     val nameKey=if(vm) "name" else "hostname"
     val name=config.str(nameKey).ifBlank {r.str("name")}
     val memory=config.str("memory").ifEmpty { (r.optLong("maxmem")/1048576).toString() }
-    val cores=config.str("cores").ifEmpty { if(vm) "1" else "" }
-    val digest=config.str("digest").let {if(it.isEmpty()) emptyMap() else mapOf("digest" to it)}
     val title=if(vm) "VM" else "LXC"
-    fun edit(label:String,vararg fields:Input) = select(Action(label,"$b/config","PUT",digest,fields.toList()))
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -67,7 +63,7 @@ import org.json.JSONObject
         }
         Row(Modifier.fillMaxWidth().padding(horizontal=12.dp)) {
             listOf("Übersicht","Hardware","Sicherung").forEachIndexed { i,text ->
-                Surface(onClick={tab=i},modifier=Modifier.weight(1f).padding(2.dp),shape=RoundedCornerShape(12.dp),
+                Surface(onClick={d.guestTabs[r.str("id")]=i},modifier=Modifier.weight(1f).padding(2.dp),shape=RoundedCornerShape(12.dp),
                     color=if(tab==i) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
                     Box(Modifier.padding(vertical=12.dp),contentAlignment=Alignment.Center) {
                         Text(text,fontSize=13.sp,fontWeight=if(tab==i) FontWeight.Bold else FontWeight.Normal)
@@ -75,7 +71,7 @@ import org.json.JSONObject
                 }
             }
         }
-        key(tab) {
+        Box(Modifier.weight(1f)) { key(tab) {
             Sheet {
                 if(error.isNotBlank()) Panel {
                     Text(error,color=MaterialTheme.colorScheme.error)
@@ -112,65 +108,8 @@ import org.json.JSONObject
                     1 -> if(config.length()==0) {
                         if(error.isBlank()) LinearProgressIndicator(Modifier.fillMaxWidth())
                     } else {
-                        Panel {
-                            Heading("System")
-                            OptionRow("Name",name) {edit("Name ändern",Input(nameKey,"Name",name))}
-                            OptionRow("Autostart",if(config.optInt("onboot")==1) "Aktiviert" else "Aus") {
-                                edit("Autostart",Input("onboot","Beim Booten starten",config.optInt("onboot").toString()))
-                            }
-                            HorizontalDivider()
-                            OptionRow("Prozessor",if(cores.isBlank()) "Alle Kerne" else "$cores Kerne") {
-                                edit("Prozessor",Input("cores","CPU-Kerne",cores))
-                            }
-                            OptionRow("Arbeitsspeicher","$memory MiB") {edit("Arbeitsspeicher",Input("memory","RAM in MiB",memory))}
-                        }
-                        val devices=items.filter {it.path=="$b/config" && it.inputs.size==1}
-                        val nets=devices.filter {it.inputs.first().key.startsWith("net")}
-                        Panel {
-                            Heading("Netzwerk")
-                            for (a in nets) {
-                                val f=a.inputs.first()
-                                val props=properties(f.initial)
-                                val desc=listOfNotNull(props["bridge"],props["ip"],props["tag"]?.let {"VLAN $it"}).joinToString("   ·   ")
-                                OptionRow(f.key,desc.ifEmpty {"Keine Bridge"}) {select(a)}
-                            }
-                            if(nets.isEmpty()) Muted("Keine Netzwerkkarte")
-                        }
-                        Panel {
-                            Heading("Laufwerke")
-                            devices.filter {it !in nets && !it.inputs.first().key.matches(Regex("(usb|hostpci|serial)[0-9]+"))}.forEach { a ->
-                                val f=a.inputs.first()
-                                val props=properties(f.initial)
-                                val size=props["size"]
-                                OptionRow(f.key+(size?.let {"   ·   $it"} ?: ""),f.initial.substringBefore(',')) {select(a)}
-                                if(size!=null && props["media"]!="cdrom") {
-                                    TextButton({select(items.first {it.path=="$b/resize"}.copy(
-                                        inputs=listOf(Input("disk","Gerät",f.key),Input("size","Zuwachs","+4G")),target="Aktuell $size"))}) {
-                                        Text("+  ${f.key} vergrößern")
-                                    }
-                                }
-                            }
-                        }
-                        Panel {
-                            Heading("Weitere Geräte")
-                            devices.filter { it.inputs.first().key.matches(Regex("(usb|hostpci|serial)[0-9]+")) }.forEach { a ->
-                                val f=a.inputs.first()
-                                OptionRow(f.key,f.initial) { select(a) }
-                            }
-                            if (vm && !config.has("serial0")) {
-                                OptionRow("Serielle Konsole einrichten","serial0 als Socket. Die Ausgabe muss im Gast aktiviert sein.") {
-                                    edit("Serielle Konsole",Input("serial0","Schnittstelle","socket"))
-                                }
-                            }
-                            OptionRow("Gerät hinzufügen") {select(items.first {it.inputs.firstOrNull()?.key=="_key"})}
-                        }
-                        Panel {
-                            OptionRow("Erweitert",if(advanced) "Ausblenden" else "Proxmox-Optionen anzeigen") {advanced=!advanced}
-                            if(advanced) items.filter { it.title in listOf("Boot und ISO","Cloud-Init","Disk vergrößern") }.forEach { a ->
-                                TextButton({select(a)}) {Text(a.title)}
-                            }
-                            TextButton(reload) {Text("Konfiguration aktualisieren")}
-                        }
+                        Hardware(d,r,config,select)
+                        TextButton(reload) {Text("Konfiguration aktualisieren")}
                     }
                     2 -> {
                         Panel {
@@ -195,6 +134,7 @@ import org.json.JSONObject
                     }
                 }
             }
-        }
+        } }
+        if(tab==1 && config.length()>0) DraftBar(d,r,config,reload)
     }
 }
