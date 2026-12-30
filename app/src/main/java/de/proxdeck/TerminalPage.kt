@@ -37,18 +37,23 @@ import org.connectbot.terminal.*
         var green by remember { mutableStateOf(false) }
         val clipboard = d.app.getSystemService(ClipboardManager::class.java)
         Column(Modifier.fillMaxSize()) {
-            Strip {
-                TextButton(fullscreen) {Text("⛶")}
-                d.shells.forEach { tab -> FilterChip(tab==s,{d.active=tab},{Text(tab.title)}) }
-                TextButton({d.active=null}) {Text("+")}
-                TextButton({d.close(s)}) {Text("Schließen")}
+            Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                TextButton(fullscreen,Modifier.width(44.dp),contentPadding=PaddingValues(0.dp)) {Text("⛶")}
+                Box(Modifier.weight(1f)) {
+                    Strip {
+                        d.shells.forEach { tab -> FilterChip(tab==s,{d.active=tab},{Text(tab.title)}) }
+                        TextButton({d.active=null}) {Text("+")}
+                    }
+                }
+                TextButton({tools=!tools},Modifier.width(44.dp),contentPadding=PaddingValues(0.dp)) {Text("···")}
+                TextButton({d.close(s)},Modifier.width(44.dp),contentPadding=PaddingValues(0.dp)) {Text("×",fontSize=22.sp)}
             }
             if (!s.ready) Strip {
                 Text(s.state)
                 TextButton({d.reconnect(s)}) { Text("Neu verbinden") }
             }
             Terminal(s.term,Modifier.weight(1f).fillMaxWidth(),initialFontSize=13.sp,
-                keyboardEnabled=true,modifierManager=s.mods,showSoftKeyboard=showIme,
+                backgroundColor=Color(0xFF073642),keyboardEnabled=true,modifierManager=s.mods,showSoftKeyboard=showIme,
                 onTerminalTap={ showIme=true; keyboard?.show() },
                 foregroundColor=if(green) Color(0xFF82E6A2) else Color.White,
                 onSelectionControllerAvailable={selection=it})
@@ -61,7 +66,7 @@ import org.connectbot.terminal.*
                 TextButton({paste=clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()}) {Text("Einfügen")}
                 d.snippets.forEach { cmd -> OutlinedButton({paste=cmd}) {Text(cmd)} }
             }
-            if(s.ready) KeyBar(s,d.symbols,tools,{tools=!tools}) {
+            if(s.ready) KeyBar(s,orderedKeys(d.keyOrder,d.symbols)) {
                 showIme=!visible
                 if(visible) keyboard?.hide() else keyboard?.show()
             }

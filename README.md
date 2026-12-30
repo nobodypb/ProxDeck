@@ -1,6 +1,6 @@
 # ProxDeck für Android
 
-Lokaler Android-Client für Proxmox VE. Testversion 0.3.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+Lokaler Android-Client für Proxmox VE. Testversion 0.3.1, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
 
 ## Erste Anmeldung
 
@@ -38,9 +38,20 @@ Es werden keine Hostnamen, IP-Adressen, Benutzernamen, URLs, Nutzdaten, Passwör
 - **Inventar** durchsucht Ressourcen. Zum Anlegen eines Gastes den Ziel-Node öffnen. Storage-Namen, IDs, ISO-Pfade und Netzwerkkonfiguration an die eigene Umgebung anpassen. Beispielwerte sind keine automatische Erkennung. Die Hardwaremasken verwenden teilweise das Proxmox-Format. Backups unter dem jeweiligen Storage lassen sich als neuer Gast wiederherstellen.
 - **Gäste** haben die Bereiche Übersicht, Hardware und Sicherung. Zum Ändern den Gast im Inventar öffnen, unter Hardware den Eintrag auswählen, die Vorschau prüfen und speichern. Bei Netzwerkgeräten bleiben nicht bearbeitete Optionen erhalten. Die Größenangabe bei einer Laufwerkserweiterung ist der Zuwachs. Der erweiterte Rohwerteditor setzt Kenntnisse des Proxmox-Formats voraus.
 - **Shell** startet die Proxmox-Node-Shell, LXC-Konsole oder serielle VM-Konsole. Letztere benötigt einen seriellen Port und eine Gastkonfiguration mit serieller Ausgabe. Für grafische VMs unter Inventar die VM und noVNC wählen. Für Node-Shells kann Proxmox zusätzliche Berechtigungen oder ein PAM-Konto verlangen.
-- **Terminal** unterstützt mehrere Tabs, Zoom, Sondertasten und einrastende Modifikatoren für die nächste Eingabe. Kurzes Tippen auf Ctrl, Alt oder Umschalt aktiviert die Taste einmalig. Langes Drücken stellt sie fest, erneutes Tippen löst sie. Halten einer Pfeiltaste wiederholt die Bewegung. Fn wechselt die untere, horizontal verschiebbare Zeile zwischen Sonderzeichen und Navigation bzw. F1 bis F12. Das Tastatursymbol blendet die Android-Tastatur um. Über die drei Punkte Auswahl, Zwischenablage, Farben und Bausteine öffnen. Der Plusknopf öffnet die Zielauswahl. Die App hält Sitzungen während der Navigation im Speicher. Android kann den Prozess trotzdem beenden. Nach einem Verbindungsabbruch öffnet „Neu verbinden“ eine neue Sitzung. Für dauerhafte Arbeiten z. B. tmux auf dem Ziel verwenden.
+- **Terminal** unterstützt mehrere Tabs, Zoom, Sondertasten und einrastende Modifikatoren für die nächste Eingabe. Kurzes Tippen auf Ctrl, Alt oder Umschalt aktiviert die Taste einmalig. Langes Drücken stellt sie fest, erneutes Tippen löst sie. Halten einer Pfeiltaste wiederholt die Bewegung. FN wechselt zwischen der Hauptbelegung und F1 bis F12, Einfügen, Entfernen und einer horizontal verschiebbaren Zeichenleiste. Das Tastatursymbol blendet die Android-Tastatur um. Über die drei Punkte Auswahl, Zwischenablage, Farben und Bausteine öffnen. Der Plusknopf öffnet die Zielauswahl. Die App hält Sitzungen während der Navigation im Speicher. Android kann den Prozess trotzdem beenden. Nach einem Verbindungsabbruch öffnet „Neu verbinden“ eine neue Sitzung. Für dauerhafte Arbeiten z. B. tmux auf dem Ziel verwenden.
 - **Tasks** zeigt die letzten Cluster-Aufträge und bis zu 1.000 Protokollzeilen pro Task. Eine positive API-Antwort bedeutet bei asynchronen Aktionen nur die Annahme. Den Abschluss im Taskprotokoll prüfen.
 - **Web-UI** öffnet die Desktopoberfläche des angemeldeten Hosts mit `?mobile=0`. Die Ansicht erlaubt Zoom, Dateiauswahl, direkte Downloads und vom Nutzer geöffnete Zusatzfenster. Fremde Hosts, Browser-Erweiterungen, externe SPICE-Clients und Blob-Downloads sind nicht abgedeckt. Bei externer Dateiauswahl kann die App-Sperre die Webansicht neu aufbauen.
+
+## Zusatztastatur
+
+Die Grundbelegung enthält zwei feste Zeilen. Die drei schmalen Zeichen oben belegen zusammen genau die Breite von CTRL und ALT darunter.
+
+```text
+ ESC    /   |   -    HOME    ↑    END    BLDO   FN
+ TAB    CTRL  ALT     ←      ↓     →     BLDU   ⌨
+```
+
+BLDO sendet Bild auf und BLDU Bild ab. Die Taste unten rechts schaltet die Android-Tastatur um. Unter **Mehr → Terminal → Tasten anordnen** lassen sich jeweils zwei Tasten durch Antippen tauschen. FN und die Tastaturtaste bleiben rechts. Mit **Standardreihenfolge wiederherstellen** kehrt die gezeigte Grundbelegung zurück.
 
 ## Build und Tests
 

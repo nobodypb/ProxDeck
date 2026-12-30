@@ -60,6 +60,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     }
     var profiles by mutableStateOf(listOf<Profile>())
     var favorites by mutableStateOf(setOf<String>())
+    var keyOrder by mutableStateOf(emptyList<String>())
     var symbols by mutableStateOf("/-|~_:;&*=!$\\<>[]{}")
     var snippets by mutableStateOf(listOf("uptime","df -h","pveversion -v","pct list","qm list"))
     var resources by mutableStateOf(listOf<JSONObject>())
@@ -102,6 +103,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
                     profiles = json.getJSONArray("profiles").rows().map { p -> Profile(p.str("address"),p.str("user")) }
                     fun strings(k: String) = json.getJSONArray(k).let { a -> List(a.length()) { a.getString(it) } }
                     favorites = strings("favorites").toSet()
+                    if (json.has("keyOrder")) keyOrder = strings("keyOrder")
                     symbols = json.optString("symbols",symbols)
                     snippets = strings("snippets")
                 }
@@ -112,7 +114,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     fun save() {
         val json = JSONObject().put("pins",JSONObject(pins)).put("theme",theme).put("lock",lock)
             .put("profiles",JSONArray(profiles.map { JSONObject().put("address",it.address).put("user",it.user) }))
-            .put("symbols",symbols).put("favorites",JSONArray(favorites)).put("snippets",JSONArray(snippets)).toString()
+            .put("keyOrder",JSONArray(keyOrder)).put("symbols",symbols).put("favorites",JSONArray(favorites)).put("snippets",JSONArray(snippets)).toString()
         viewModelScope.launch {
             try {
                 app.settings.edit {

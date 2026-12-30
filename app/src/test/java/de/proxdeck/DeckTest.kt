@@ -156,4 +156,18 @@ class DeckTest {
             assertFalse(Diagnostics.report().contains("NODE_API"))
         } finally {api.close()}
     }
+
+    @Test fun terminalLayoutOrder() {
+        val original=orderedKeys(emptyList(),"/-~")
+        assertEquals(listOf("ESC","/","|","-","HOME","↑","END","BLDO"),original.take(8))
+        assertEquals(listOf("TAB","CTRL","ALT","←","↓","→","BLDU"),original.drop(8).take(7))
+        val moved=swapKeys(original,"CTRL","/")
+        assertEquals("/",moved[9])
+        assertEquals(moved,orderedKeys(moved,"/-~"))
+        val restored=orderedKeys(moved + "CTRL","-#")
+        assertFalse("~" in restored)
+        assertTrue("#" in restored)
+        assertEquals(1,restored.count {it=="CTRL"})
+        assertEquals(original,swapKeys(moved,"CTRL","/"))
+    }
 }

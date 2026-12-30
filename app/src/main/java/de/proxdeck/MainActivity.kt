@@ -347,6 +347,7 @@ fun JSONObject.title() = when {
     }
     Panel {
         Heading("Terminal")
+        KeySettings(d)
         Field("Sondertasten",d.symbols) { d.symbols=it.take(40); d.save() }
         Muted("Befehlsbausteine")
         var input by remember { mutableStateOf("") }

@@ -3,7 +3,9 @@ package de.proxdeck
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -15,20 +17,19 @@ import kotlinx.coroutines.*
 import org.connectbot.terminal.VTermKey as K
 
 @Composable private fun RowScope.Cap(
-    label: String, equal: Boolean=true, active: Boolean=false, locked: Boolean=false,
+    label: String, weight: Float=1f, active: Boolean=false, locked: Boolean=false,
     repeat: Boolean=false, hold: (() -> Unit)?=null, action: () -> Unit
 ) {
     val tap by rememberUpdatedState(action)
     val longTap by rememberUpdatedState(hold)
     var down by remember { mutableStateOf(false) }
     val background=when {
-        down -> Color(0xFF50647D)
+        down -> Color(0xFF35616B)
         locked -> Color(0xFFFFA363)
         active -> Color(0xFF60DBCA)
-        else -> Color(0xFF202C3D)
+        else -> Color(0xFF1B454F)
     }
-    val width = if(equal) Modifier.weight(1f) else Modifier.widthIn(min=46.dp)
-    Box(width.height(42.dp).padding(1.dp).background(background,RoundedCornerShape(6.dp))
+    Box(Modifier.weight(weight).height(40.dp).background(background)
         .semantics {
             role=Role.Button
             selected=active
@@ -41,63 +42,80 @@ import org.connectbot.terminal.VTermKey as K
                 onLongPress=if(hold==null) null else { _ -> longTap?.invoke() },
                 onPress={
                     down=true
-                    if (repeat) tap()
+                    var repeated=false
                     try {
                         coroutineScope {
                             val timer=if(repeat) launch {
                                 delay(410)
-                                while(isActive) { tap(); delay(72) }
+                                while(isActive) { repeated=true; tap(); delay(72) }
                             } else null
-                            try { tryAwaitRelease() } finally { timer?.cancel() }
+                            try {
+                                if (tryAwaitRelease() && repeat && !repeated) tap()
+                            } finally { timer?.cancel() }
                         }
                     } finally { down=false }
                 },
                 onTap={ if(!repeat) tap() }
             )
         },contentAlignment=Alignment.Center) {
-        Text(label,color=if(active && !down) Color.Black else Color.White,
-            fontSize=if(label.length==1) 18.sp else 12.sp,maxLines=1)
+        val ink=if(active && !down) Color(0xFF062C36) else Color(0xFFF1F2ED)
+        if(label=="⌨") {
+            Canvas(Modifier.size(21.dp,15.dp).semantics {contentDescription="Android-Tastatur umschalten"}) {
+                val u=size.width/13
+                drawRoundRect(ink,cornerRadius=androidx.compose.ui.geometry.CornerRadius(u))
+                for(row in 0..1) for(col in 0..4) {
+                    drawRect(background,Offset((1.3f+2.25f*col)*u,(1.4f+2.25f*row)*u),Size(1.35f*u,1.35f*u))
+                }
+                drawRect(background,Offset(3*u,6.2f*u),Size(7*u,1.35f*u))
+            }
+        } else Text(label,color=ink,fontWeight=FontWeight.Medium,
+            fontSize=if(label.length==1) 20.sp else 12.sp,maxLines=1,softWrap=false)
     }
 }
 
-@Composable fun KeyBar(s: Shell, symbols: String, tools: Boolean, toggleTools: ()->Unit, keyboard: ()->Unit) {
-    var fn by remember { mutableStateOf(false) }
+private val specialKeys = mapOf(
+    "ESC" to K.ESCAPE, "TAB" to K.TAB, "←" to K.LEFT, "↑" to K.UP,
+    "↓" to K.DOWN, "→" to K.RIGHT, "HOME" to K.HOME, "END" to K.END,
+    "BLDO" to K.PAGEUP, "BLDU" to K.PAGEDOWN, "Ins" to K.INS, "Del" to K.DEL,
+    "↵" to K.ENTER, "⌫" to K.BACKSPACE
+) + (1..12).associate { "F$it" to K.FUNCTION_0+it }
+
+@Composable fun KeyBar(s: Shell, keys: List<String>, keyboard: ()->Unit) {
     val m=s.mods
-    @Composable fun RowScope.mod(name:String,bit:Int) =
-        Cap(name,active=m.mask and bit!=0,locked=m.locked and bit!=0,hold={m.hold(bit)}) {m.tap(bit)}
-    Column(Modifier.fillMaxWidth().background(Color(0xFF0C131F)).padding(2.dp)) {
-        Row {
-            Cap("Esc") {s.special(K.ESCAPE)}
-            Cap("Tab") {s.special(K.TAB)}
-            mod("Ctrl",4)
-            mod("Alt",2)
-            Cap("←",repeat=true) {s.special(K.LEFT)}
-            Cap("↓",repeat=true) {s.special(K.DOWN)}
-            Cap("↑",repeat=true) {s.special(K.UP)}
-            Cap("→",repeat=true) {s.special(K.RIGHT)}
+    var fn by remember { mutableStateOf(false) }
+    @Composable fun RowScope.keyCap(name:String,weight:Float=1f) {
+        val bit=when(name) {"CTRL"->4; "ALT"->2; "⇧"->1; else->0}
+        val code=specialKeys[name]
+        when {
+            bit!=0 -> Cap(name,weight,active=m.mask and bit!=0,locked=m.locked and bit!=0,
+                hold={m.hold(bit)}) {m.tap(bit)}
+            code!=null -> Cap(name,weight,repeat=code in listOf(K.LEFT,K.UP,K.DOWN,K.RIGHT,K.BACKSPACE)) {
+                s.special(code)
+            }
+            else -> Cap(name,weight) {s.symbol(name.single())}
         }
-        Row(verticalAlignment=Alignment.CenterVertically) {
-            Row(Modifier.width(90.dp)) {
-                mod("⇧",1)
-                Cap("Fn",active=fn) {fn=!fn}
+    }
+    Column(Modifier.fillMaxWidth().background(Color(0xFF1B454F))) {
+        Row(Modifier.fillMaxWidth()) {
+            if(fn) {
+                for(i in 1..7) keyCap("F$i")
+            } else {
+                // Three punctuation keys occupy exactly the same space as CTRL and ALT below.
+                keys.take(8).forEachIndexed { index,name -> keyCap(name,if(index in 1..3) 2f/3f else 1f) }
             }
-            key(fn) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
-                    if (fn) {
-                        listOf("Home" to K.HOME,"End" to K.END,"PgUp" to K.PAGEUP,"PgDn" to K.PAGEDOWN,
-                            "Ins" to K.INS,"Del" to K.DEL).forEach { (name,keyCode) ->
-                            Cap(name,equal=false) {s.special(keyCode)}
-                        }
-                        for (i in 1..12) Cap("F$i",equal=false) {s.special(K.FUNCTION_0+i)}
-                    } else {
-                        symbols.forEach { ch -> Cap(ch.toString(),equal=false) {s.symbol(ch)} }
-                    }
-                }
-            }
-            Row(Modifier.width(90.dp)) {
-                Cap("···",active=tools) {toggleTools()}
-                Cap("⌨") {keyboard()}
-            }
+            Cap("FN",active=fn) { fn=!fn }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            if(fn) {
+                for(i in 8..12) keyCap("F$i")
+                keyCap("Ins")
+                keyCap("Del")
+            } else keys.drop(8).take(7).forEach {keyCap(it)}
+            Cap("⌨",action=keyboard)
+        }
+        if(fn) Row(Modifier.horizontalScroll(rememberScrollState())) {
+            val extra=(listOf("⇧","↵","⌫")+keys.drop(15)).distinct().filter { it !in listOf("Ins","Del") && !it.matches(Regex("F[0-9]+")) }
+            extra.forEach { name -> Row(Modifier.width(46.dp)) {keyCap(name)} }
         }
     }
 }

@@ -55,6 +55,7 @@ class Shell(val target: JSONObject, private val api: Api) {
     private var socket: WebSocket? = null
     private var job: Job? = null
     val term = TerminalEmulatorFactory.create(
+        defaultBackground=androidx.compose.ui.graphics.Color(0xFF073642),
         onKeyboardInput = { send(it) },
         onResize = { resize(it) }
     )
