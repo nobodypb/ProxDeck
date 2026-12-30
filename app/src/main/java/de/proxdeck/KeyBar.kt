@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 import org.connectbot.terminal.VTermKey as K
 
+private val LocalKeyHeight=compositionLocalOf { 48.dp }
 @Composable private fun RowScope.Cap(
     label: String, weight: Float=1f, active: Boolean=false, locked: Boolean=false,
     repeat: Boolean=false, hold: (() -> Unit)?=null, action: () -> Unit
@@ -29,7 +30,7 @@ import org.connectbot.terminal.VTermKey as K
         active -> Color(0xFF60DBCA)
         else -> Color(0xFF1B454F)
     }
-    Box(Modifier.weight(weight).height(48.dp).background(background)
+    Box(Modifier.weight(weight).height(LocalKeyHeight.current).background(background)
         .semantics {
             role=Role.Button
             selected=active
@@ -93,7 +94,7 @@ private val specialKeys = mapOf(
     "↵" to K.ENTER, "⌫" to K.BACKSPACE
 ) + (1..12).associate { "F$it" to K.FUNCTION_0+it }
 
-@Composable fun KeyBar(s: Shell, keys: List<String>, large:Boolean, keyboard: ()->Unit) {
+@Composable fun KeyBar(s: Shell, keys: List<String>, large:Boolean, height:Dp, keyboard: ()->Unit) {
     val m=s.mods
     var fn by remember { mutableStateOf(false) }
     @Composable fun RowScope.keyCap(name:String,weight:Float=1f) {
@@ -108,6 +109,7 @@ private val specialKeys = mapOf(
             else -> Cap(name,weight) {s.symbol(name.single())}
         }
     }
+    CompositionLocalProvider(LocalKeyHeight provides height) {
     Column(Modifier.fillMaxWidth().background(Color(0xFF1B454F))) {
         keyRows(keys,large,fn).forEachIndexed { row, names ->
             Row(Modifier.fillMaxWidth()) {
@@ -125,4 +127,5 @@ private val specialKeys = mapOf(
             extra.forEach { name -> Row(Modifier.width(46.dp)) {keyCap(name)} }
         }
     }
+}
 }

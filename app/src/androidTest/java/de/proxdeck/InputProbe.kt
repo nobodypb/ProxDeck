@@ -16,7 +16,14 @@ import org.connectbot.terminal.*
 
 // Isolated device probe. No credentials, network or real terminal session.
 class InputProbe : Instrumentation() {
-    override fun onCreate(arguments:Bundle?) { super.onCreate(arguments);start() }
+    private var gallery=false
+    private var zoom=false
+    override fun onCreate(arguments:Bundle?) {
+        super.onCreate(arguments)
+        gallery=arguments?.getString("gallery")=="true"
+        zoom=arguments?.getString("zoom")=="true"
+        start()
+    }
     private fun editor(v:View):View? {
         if(v.onCheckIsTextEditor()) return v
         if(v is ViewGroup) for(i in 0 until v.childCount) editor(v.getChildAt(i))?.let { return it }
@@ -33,7 +40,7 @@ class InputProbe : Instrumentation() {
                             key(mode) {
                                 if(mode=="Terminal") {
                                     val term=remember { TerminalEmulatorFactory.create(onKeyboardInput={},onResize={}) }
-                                    Terminal(term,keyboardEnabled=true,showSoftKeyboard=true,initialFontSize=10.sp)
+                                    Terminal(term,keyboardEnabled=true,showSoftKeyboard=true,initialFontSize=DEFAULT_SHELL_SIZE.sp)
                                 } else {
                                     val focus=remember {FocusRequester()}
                                     SecretField(mode,"",mode=="TOTP",Modifier.focusRequester(focus)) {}
@@ -65,6 +72,7 @@ class InputProbe : Instrumentation() {
                     check(type and InputType.TYPE_MASK_VARIATION==variation)
                 }
             }
+            if(gallery) renderExamples(activity,zoom,out)
             finish(Activity.RESULT_OK,out)
         } catch(e:Throwable) {
             out.putString("failure",e.stackTraceToString().take(900))

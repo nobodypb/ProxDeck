@@ -4,6 +4,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -38,9 +40,13 @@ private suspend fun suggestions(api:Api,path:String,fields:Map<String,String> = 
 
 @Composable private fun Choice(label:String,value:String,options:List<String>,set:(String)->Unit) {
     var open by remember { mutableStateOf(false) }
-    Field(label,value,update=set)
+    OutlinedTextField(value,set,Modifier.fillMaxWidth(),singleLine=true,label={Text(label)},
+        trailingIcon=if(options.isEmpty()) null else {{
+            IconButton({open=true}) {
+                Icon(Icons.Default.ArrowDropDown,"Auswählen · ${options.size}")
+            }
+        }})
     if(options.isNotEmpty()) {
-        OutlinedButton({ open=true }) {Text("Auswählen · ${options.size}")}
         if(open) AlertDialog(onDismissRequest={open=false},title={Text(label)},text={
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 options.distinct().sorted().forEach { x ->
@@ -147,8 +153,10 @@ private suspend fun suggestions(api:Api,path:String,fields:Map<String,String> = 
                         }
                     }
                     2 -> {
-                        Numeric("CPU-Kerne",cores){cores=it}
-                        Numeric("RAM in MiB",ram){ram=it}
+                        Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.weight(1f)) { Numeric("CPU-Kerne",cores){cores=it} }
+                            Box(Modifier.weight(1f)) { Numeric("RAM in MiB",ram){ram=it} }
+                        }
                         Choice("Ziel-Storage",storage,stores){storage=it}
                         Numeric("Laufwerk in GiB",size){size=it}
                     }

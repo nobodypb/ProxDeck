@@ -10,9 +10,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import org.json.JSONObject
+import androidx.compose.ui.graphics.Color
 
 @Composable internal fun OptionRow(label: String, description: String="", danger: Boolean=false, select: ()->Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick=select).padding(vertical=9.dp),
+    Row(Modifier.fillMaxWidth().clickable(onClick=select).heightIn(min=48.dp).padding(vertical=5.dp),
         verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
             Text(label,fontWeight=FontWeight.Medium,
@@ -44,29 +45,17 @@ import org.json.JSONObject
     val items=actions(r,config)
     fun choose(path:String)=select(items.first {it.path==path})
     val tab=d.guestTabs[r.str("id")] ?: 0
-    val nameKey=if(vm) "name" else "hostname"
-    val name=config.str(nameKey).ifBlank {r.str("name")}
     val memory=config.str("memory").ifEmpty { (r.optLong("maxmem")/1048576).toString() }
-    val title=if(vm) "VM" else "LXC"
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Muted("$title  ${r.str("vmid")}   /   ${r.node}")
-                Text(name.ifBlank {title},style=MaterialTheme.typography.headlineSmall,
-                    fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-            }
-            val color=if(running) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
-            Surface(color=color.copy(alpha=.12f),shape=RoundedCornerShape(24.dp)) {
-                Text(when(r.str("status")) {"running"->"●  Aktiv";"stopped"->"○  Aus";else->r.str("status")},
-                    Modifier.padding(horizontal=12.dp,vertical=7.dp),color=color,fontSize=13.sp)
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp).background(
+            MaterialTheme.colorScheme.surfaceContainer,RoundedCornerShape(13.dp)).padding(3.dp)) {
             listOf("Übersicht","Hardware","Sicherung").forEachIndexed { i,text ->
-                Surface(onClick={d.guestTabs[r.str("id")]=i},modifier=Modifier.weight(1f).padding(2.dp),shape=RoundedCornerShape(12.dp),
-                    color=if(tab==i) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
-                    Box(Modifier.padding(vertical=12.dp),contentAlignment=Alignment.Center) {
-                        Text(text,fontSize=13.sp,fontWeight=if(tab==i) FontWeight.Bold else FontWeight.Normal)
+                val selected=tab==i
+                Surface(onClick={d.guestTabs[r.str("id")]=i},modifier=Modifier.weight(1f),
+                    shape=RoundedCornerShape(10.dp),color=if(selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent) {
+                    Box(Modifier.heightIn(min=42.dp),contentAlignment=Alignment.Center) {
+                        Text(text,fontSize=13.sp,fontWeight=if(selected) FontWeight.Bold else FontWeight.Medium,
+                            color=if(selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

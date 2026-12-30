@@ -1,0 +1,160 @@
+package de.proxdeck
+
+import android.app.Instrumentation
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.*
+import androidx.lifecycle.ViewModelProvider
+import okhttp3.*
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.json.JSONObject
+import java.io.File
+import kotlin.math.*
+
+// Android-test-only fixtures. Render the sample content into the debug app's
+// private cache. No system screenshots or network calls are needed.
+internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,out:Bundle) {
+    lateinit var model:Deck
+    val current=mutableStateOf("")
+    val cfg=JSONObject("""{"name":"atlas","cores":4,"memory":4096,"onboot":1,"scsi0":"local-lvm:vm-103-disk-0,size=32G","net0":"virtio,bridge=vmbr0,tag=10","digest":"fixture"}""")
+    val vm=JSONObject("""{"id":"qemu/103","type":"qemu","name":"atlas","node":"pve3","vmid":103,"cpu":0.16,"maxcpu":4,"mem":1664299827,"maxmem":4294967296,"status":"running"}""")
+    val rows=listOf(vm,JSONObject("""{"id":"lxc/112","type":"lxc","name":"dns-lab","node":"pve2","vmid":112,"cpu":0.03,"status":"running"}"""),
+        JSONObject("""{"id":"qemu/125","type":"qemu","name":"debian-test","node":"pve1","vmid":125,"status":"stopped"}"""))+
+        (1..3).map {JSONObject("""{"id":"node/pve$it","type":"node","node":"pve$it","cpu":0.1$it,"mem":1000,"disk":240,"status":"online"}""")}+
+        JSONObject("""{"id":"storage/pve2/local","type":"storage","node":"pve2","storage":"local","status":"available"}""")
+    rows.filter {it.guest}.forEach {it.put("netin",145)}
+    val api=Api(origin("pve.lab.invalid"),"sample@pve",OkHttpClient.Builder().addInterceptor { chain ->
+        val v=if(chain.request().url.encodedPath.endsWith("/config")) cfg.toString() else "[]"
+        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+            .body("""{"data":$v}""".toResponseBody()).build()
+    })
+    runOnMainSync {
+        model=ViewModelProvider(activity)[Deck::class.java]
+        check(model.initialized && model.api==null)
+        if(zoom) check(model.profiles.isEmpty() && model.favorites.isEmpty() && model.shellSize==DEFAULT_SHELL_SIZE) {
+            "Run the zoom test on a fresh debug install."
+        }
+        model.api=api
+        model.cluster=listOf(JSONObject("""{"type":"cluster","name":"Homelab","quorate":1}"""))
+        model.resources=rows
+        model.favorites=setOf(model.favoriteKey(vm))
+        model.warning=""
+        model.tasks=emptyList()
+        model.history=List(60) { i -> listOf(.24+sin(i*.28)*.14+sin(i*1.6)*.09,
+            .54+cos(i*.22)*.07,.32+.002*i,.3+abs(cos(i*.43)*sin(i*.16))*3) }
+        activity.setContent {
+            val name=current.value
+            val scheme=deckColors(if(name=="light")"Hell" else "Dunkel")
+            MaterialTheme(colorScheme=scheme) {
+                Surface(Modifier.fillMaxSize(),color=scheme.background) {
+                    Box(Modifier.safeDrawingPadding()) {
+                        if(name!="") key(name) { ApplicationView(model) }
+                    }
+                }
+            }
+        }
+    }
+    for(name in listOf("dashboard","inventory","hardware","guest","light","settings","shell")) {
+        runOnMainSync {
+            model.page=when(name) {"inventory","hardware","guest"->1; "shell"->2; "settings"->4; else->0}
+            model.selected=if(name in setOf("hardware","guest"))vm else null
+            model.guestTabs["qemu/103"]=if(name=="hardware")1 else 0
+            if(name=="shell") {
+                val shell=Shell(rows[3],api)
+                model.active=shell
+                model.shells.add(shell)
+                shell.ready=true
+            }
+            current.value=name
+        }
+        waitForIdleSync()
+        SystemClock.sleep(900)
+        if(name=="shell") runOnMainSync {
+            model.active!!.term.writeInput(("Linux pve1 6.8.12-pve x86_64\r\n\r\nroot@pve1:~# pct list\r\n"+
+                "VMID      Status     Lock  Name\r\n112       running          dns-lab\r\nroot@pve1:~# ").toByteArray())
+        }
+        waitForIdleSync()
+        SystemClock.sleep(800)
+        lateinit var bitmap:Bitmap
+        runOnMainSync {
+            val view=activity.findViewById<View>(android.R.id.content)
+            check(current.value==name && model.api===api)
+            bitmap=Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+        }
+        File(targetContext.cacheDir,"layout-$name.png").outputStream().use {bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
+        bitmap.recycle()
+    }
+    try {
+        if(zoom) {
+            runOnMainSync { model.favorites=emptySet() }
+            testZoom(model,out)
+        }
+    } finally { runOnMainSync { model.logout() } }
+}
+
+private fun Instrumentation.testZoom(model:Deck,out:Bundle) {
+    fun click(node:SemanticsNode,label:String):Boolean {
+        val config=node.config
+        val matches=config.getOrNull(SemanticsProperties.ContentDescription)?.any { it.startsWith(label) }==true ||
+            config.getOrNull(SemanticsProperties.Text)?.any { it.text==label }==true
+        if(matches && !node.boundsInRoot.isEmpty && config.getOrNull(SemanticsActions.OnClick)?.action?.invoke()==true) return true
+        return node.children.any { click(it,label) }
+    }
+    fun find(view:View,label:String):Boolean {
+        if(view is RootForTest) return click(view.semanticsOwner.rootSemanticsNode,label)
+        if(view is ViewGroup) for(i in 0 until view.childCount) if(find(view.getChildAt(i),label)) return true
+        return false
+    }
+    fun press(label:String) {
+        repeat(15) {
+            SystemClock.sleep(350)
+            var pressed=false
+            // DropdownMenu lives in a separate popup window inside this process.
+            runOnMainSync { pressed=WindowInspector.getGlobalWindowViews().any { find(it,label) } }
+            if(pressed) return
+        }
+        error("Unavailable action $label")
+    }
+    val term=checkNotNull(model.active).term
+    val rows=mutableListOf<Int>()
+    fun columns(size:Int):Int {
+        waitForIdleSync()
+        SystemClock.sleep(850)
+        check(model.shellSize==size)
+        rows.add(term.dimensions.rows)
+        return term.dimensions.columns
+    }
+    try {
+        val start=columns(DEFAULT_SHELL_SIZE)
+        press("Schriftgröße")
+        press("Schrift verkleinern")
+        val small=columns(DEFAULT_SHELL_SIZE-1)
+        // Adjacent sizes can have the same advance after rounding to device pixels.
+        repeat(2) { press("Schrift vergrößern") }
+        val previous=columns(DEFAULT_SHELL_SIZE+1)
+        repeat(2) { press("Schrift vergrößern") }
+        val big=columns(DEFAULT_SHELL_SIZE+3)
+        press("Standard")
+        val restored=columns(DEFAULT_SHELL_SIZE)
+        press("Fertig")
+        out.putString("Zoom","columns $start -> $small -> $previous -> $big -> $restored")
+        out.putString("Rows",rows.joinToString(" -> "))
+        check(small>=start && start>=previous && previous>=big && small>big)
+        check(rows[1]>rows[3] && rows.first()==rows.last())
+        check(restored==start && model.active?.term===term)
+    } finally {
+        runOnMainSync { if(model.shellSize!=DEFAULT_SHELL_SIZE) model.resizeShell(DEFAULT_SHELL_SIZE) }
+    }
+}

@@ -6,6 +6,9 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
@@ -105,8 +108,6 @@ import org.json.*
         return
     }
     Sheet {
-        Heading(r.title())
-        Muted("${r.kind.uppercase()} · ${r.node} · ${r.str("status")}")
         Panel {
             for ((key,name) in mapOf("mem" to "RAM","disk" to "Disk","netin" to "Empfangen","netout" to "Gesendet"))
                 if(r.has(key)) Text("$name   %.2f GiB".format(r.optDouble(key)/1073741824))
@@ -178,14 +179,43 @@ import org.json.*
 @Composable fun Tasks(d: Deck) {
     val direct=d.showTask
     var selected by remember(direct) { mutableStateOf<JSONObject?>(null) }
-    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        item { Heading("Aufgaben") }
-        if (d.tasksRestricted) item { Muted("Keine Berechtigung für die Aufgabenliste") }
-        items(d.tasks) { task ->
-            Panel {
-                Text("${task.kind}  ·  ${task.str("id")}  ·  ${task.node}")
-                Muted(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(task.optLong("starttime")*1000)))
-                TextButton({selected=task}) {Text(task.str("status").ifEmpty{"Läuft"} + "  ›  Protokoll")}
+    val time=remember {java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)}
+    val runningOnly=d.runningOnly
+    val runningTasks=d.tasks.filterNot {it.has("endtime")}
+    val tasks=if(runningOnly) runningTasks else d.tasks
+    Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter) {
+        LazyColumn(Modifier.widthIn(max=840.dp).fillMaxSize(),contentPadding=PaddingValues(horizontal=14.dp,vertical=6.dp)) {
+            item {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+                    Heading("Aufgaben")
+                    if(!d.tasksRestricted) FilterChip(runningOnly,{d.runningOnly=!runningOnly},{Text("Laufend · ${runningTasks.size}")})
+                }
+                if(d.tasksRestricted) Muted("Keine Berechtigung für die Aufgabenliste")
+                else if(tasks.isEmpty()) Muted(if(runningOnly)"Keine laufenden Aufgaben" else "Keine Aufgaben vorhanden")
+            }
+            items(tasks) { task ->
+                val status=task.str("status")
+                val active=!task.has("endtime")
+                val title=listOf(task.kind,task.str("id")).filter {it.isNotEmpty()}.joinToString(" · ")
+                val detail=time.format(java.util.Date(task.optLong("starttime")*1000))
+                Row(Modifier.fillMaxWidth().clickable(onClickLabel="Protokoll öffnen") {selected=task}
+                    .padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end=6.dp)) {
+                        Text(title,maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold)
+                        Muted("${task.node} · $detail")
+                        if(!active && status.isNotBlank() && status!="OK")
+                            Text(status,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
+                    }
+                    when {
+                        active -> StatusLabel("Läuft",MaterialTheme.colorScheme.primary)
+                        status=="OK" -> StatusLabel("OK")
+                        status.isBlank() -> StatusLabel("Beendet",MaterialTheme.colorScheme.onSurfaceVariant)
+                        status.startsWith("WARN") -> StatusLabel("Warnung",MaterialTheme.colorScheme.primary)
+                        else -> StatusLabel("Fehler",MaterialTheme.colorScheme.error)
+                    }
+                    Text("  ›",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=20.sp)
+                }
+                HorizontalDivider()
             }
         }
     }

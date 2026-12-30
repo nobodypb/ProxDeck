@@ -7,6 +7,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import org.json.JSONObject
 import java.math.BigDecimal
 
@@ -82,12 +85,21 @@ internal fun resizeText(disk:String,size:String,delta:String):String {
 @Composable private fun Step(name:String,value:String,number:Int,step:Int,dirty:Boolean,
                             open:()->Unit,update:(Int)->Unit) {
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).clickable(onClick=open).padding(vertical=7.dp)) {
-            Text(name,fontWeight=FontWeight.Medium)
-            Text(value,color=if(dirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(name,Modifier.weight(1f).clickable(onClick=open).padding(vertical=12.dp),
+            style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.Medium)
+        Row(Modifier.background(MaterialTheme.colorScheme.background,RoundedCornerShape(12.dp)),verticalAlignment=Alignment.CenterVertically) {
+            val tint=MaterialTheme.colorScheme.primary
+            IconButton({update(number-step)},enabled=number>step,modifier=Modifier.semantics {contentDescription="$name verringern"}) {
+                Text("−",fontSize=22.sp,color=if(number>step)tint else tint.copy(alpha=.35f))
+            }
+            Box(Modifier.widthIn(min=38.dp,max=92.dp).heightIn(min=48.dp).clickable(onClick=open),
+                contentAlignment=Alignment.Center) {
+                Text(value,style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold,
+                    color=if(dirty)tint else MaterialTheme.colorScheme.onSurface)
+            }
+            IconButton({update(number+step)},enabled=number>=0 && number<=999999999-step,
+                modifier=Modifier.semantics {contentDescription="$name erhöhen"}) {Text("+",fontSize=21.sp,color=tint)}
         }
-        IconButton({update(number-step)},enabled=number>step) { Text("−",style=MaterialTheme.typography.titleLarge) }
-        IconButton({update(number+step)},enabled=number>=0 && number<=999999999-step) { Text("+",style=MaterialTheme.typography.titleLarge) }
     }
 }
 
@@ -102,12 +114,18 @@ internal fun resizeText(disk:String,size:String,delta:String):String {
     fun edit(title:String,key:String,initial:String)=select(Action(title,r.base+"/config","PUT",inputs=listOf(Input(key,title,initial))))
     Panel {
         Heading("System")
-        OptionRow("Name",cfg.str(name).ifEmpty {r.str("name")}) {edit("Name",name,cfg.str(name))}
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable {edit("Name",name,cfg.str(name))},
+            verticalAlignment=Alignment.CenterVertically) {
+            Text("Name",Modifier.weight(1f))
+            Text(cfg.str(name).ifEmpty {r.str("name")},Modifier.weight(2f),textAlign=androidx.compose.ui.text.style.TextAlign.End,
+                maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("  ›",color=MaterialTheme.colorScheme.primary,fontSize=20.sp)
+        }
         HorizontalDivider()
-        Step("Prozessor",if(cpu.isBlank()) "Alle Kerne" else "$cpu Kerne",cpu.toIntOrNull() ?: 0,1,"cores" in draft.edits,
+        Step("CPU-Kerne",if(cpu.isBlank()) "Alle" else cpu,cpu.toIntOrNull() ?: 0,1,"cores" in draft.edits,
             {edit("CPU-Kerne","cores",cpu)}) {draft.put(config,"cores",it.toString())}
         HorizontalDivider()
-        Step("Arbeitsspeicher",ramText(ram),ram.toIntOrNull() ?: 0,256,"memory" in draft.edits,
+        Step("RAM",ramText(ram),ram.toIntOrNull() ?: 0,256,"memory" in draft.edits,
             {edit("RAM in MiB","memory",ram)}) {draft.put(config,"memory",it.toString())}
         HorizontalDivider()
         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -125,7 +143,13 @@ internal fun resizeText(disk:String,size:String,delta:String):String {
             val size=p["size"]
             val desc=if(net) listOfNotNull(p["bridge"],p["ip"],p["tag"]?.let {"VLAN $it"}).joinToString(" · ")
                 else f.initial.substringBefore(',')
-            OptionRow((if(net)"Netzwerk · " else "")+f.key+(size?.let {" · $it"} ?: ""),
+            OptionRow((when {
+                net -> "Netzwerk · "
+                f.key.startsWith("serial") -> "Seriell · "
+                p["media"]=="cdrom" -> "CD/DVD · "
+                size!=null -> "Disk · "
+                else -> ""
+            })+f.key+(size?.let {" · $it"} ?: ""),
                 (if(f.key in draft.edits) "Vorgemerkt · " else "")+desc) {select(a)}
             if(size!=null && p["media"]!="cdrom" && config.has(f.key) && f.key !in draft.edits) {
                 TextButton({select(Action("Laufwerk vergrößern",r.base+"/resize","PUT",

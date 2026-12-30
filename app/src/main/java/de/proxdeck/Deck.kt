@@ -39,8 +39,9 @@ class Deck(val app: Application): AndroidViewModel(app) {
     var exportSnapshot: String? = null
     private val networkEvents = NetworkEvents()
     private val network = app.getSystemService(android.net.ConnectivityManager::class.java)
+    @set:androidx.annotation.VisibleForTesting
     var api by mutableStateOf<Api?>(null)
-        private set
+        internal set
     var theme by mutableStateOf("Dunkel")
     var lock by mutableStateOf(false)
     var locked by mutableStateOf(false)
@@ -60,8 +61,14 @@ class Deck(val app: Application): AndroidViewModel(app) {
     }
     var profiles by mutableStateOf(listOf<Profile>())
     var favorites by mutableStateOf(setOf<String>())
-    var shellSize by mutableIntStateOf(10)
+    var shellSize by mutableIntStateOf(DEFAULT_SHELL_SIZE)
+        private set
+    fun resizeShell(size:Int) {
+        shellSize=size.coerceIn(SHELL_SIZES)
+        save()
+    }
     var largeKeys by mutableStateOf(false)
+    var runningOnly by mutableStateOf(false)
     var inventoryQuery by mutableStateOf("")
     var inventoryType by mutableStateOf("")
     var inventoryPosition = androidx.compose.foundation.lazy.LazyListState()
@@ -119,7 +126,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
                     fun strings(k: String) = json.getJSONArray(k).let { a -> List(a.length()) { a.getString(it) } }
                     favorites = strings("favorites").toSet()
                     if (json.has("keyOrder")) keyOrder = strings("keyOrder")
-                    shellSize = json.optInt("shellSize",10).coerceIn(7,18)
+                    shellSize = readShellSize(json)
                     largeKeys = json.optBoolean("largeKeys",false)
                     symbols = json.optString("symbols",symbols)
                     snippets = strings("snippets")
@@ -131,7 +138,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     fun save() {
         val json = JSONObject().put("pins",JSONObject(pins)).put("theme",theme).put("lock",lock)
             .put("profiles",JSONArray(profiles.map { JSONObject().put("address",it.address).put("user",it.user) }))
-            .put("shellSize",shellSize).put("largeKeys",largeKeys)
+            .put("shellFontSp",shellSize).put("largeKeys",largeKeys)
             .put("keyOrder",JSONArray(keyOrder)).put("symbols",symbols).put("favorites",JSONArray(favorites)).put("snippets",JSONArray(snippets)).toString()
         viewModelScope.launch {
             try {
@@ -310,6 +317,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
         watcher.start()
     }
     fun logout() {
+        runningOnly = false
         inventoryQuery = ""
         inventoryType = ""
         inventoryPosition = androidx.compose.foundation.lazy.LazyListState()
@@ -350,3 +358,11 @@ internal suspend fun <T> optionalReport(load: suspend () -> T): T? =
         if (e.code != 403) throw e
         null
     }
+
+internal const val DEFAULT_SHELL_SIZE=9
+internal val SHELL_SIZES=6..20
+internal fun readShellSize(json:JSONObject):Int {
+    // 0.5.0 wrote 10 on every save, even before a font preference was made.
+    val previous=json.optInt("shellSize",10).takeUnless { it==10 } ?: DEFAULT_SHELL_SIZE
+    return json.optInt("shellFontSp",previous).coerceIn(SHELL_SIZES)
+}
