@@ -71,23 +71,37 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
             req.header("Cookie","PVEAuthCookie=" + it.ticket)
             if (method != "GET") req.header("CSRFPreventionToken",it.csrf)
         }
-        val trace = TransportTrace()
-        val operation = operationName(path)
-        req.tag(TransportTrace::class.java,trace)
-        try {
-            client.newCall(req.build()).execute().use { res ->
-                val raw = res.body?.string().orEmpty()
-                val json = runCatching { JSONObject(raw) }.getOrNull()
-                if (!res.isSuccessful) throw ApiError(res.code,
-                    "HTTP ${res.code} ${res.message} " + (json?.optJSONObject("errors")?.toString()
-                        ?: json?.optString("message").orEmpty()).take(500))
-                require(json != null && json.has("data")) { "Ungültige Proxmox-Antwort" }
-                Diagnostics.event("$method $operation HTTP_${res.code} ${trace.summary()}")
-                json.opt("data")
+        val id=TransportTrace.nextId()
+        val operation=operationName(path)
+        val deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(55)
+        var attempt=1
+        while (true) {
+            ensureActive()
+            val trace=TransportTrace(id,attempt)
+            req.tag(TransportTrace::class.java,trace)
+            val transport=if (attempt==1) client else client.newBuilder()
+                .connectionPool(ConnectionPool(0,1,TimeUnit.SECONDS)).build()
+            val call=transport.newCall(req.build())
+            if (method=="GET") call.timeout().deadlineNanoTime(deadline)
+            try {
+                val value=call.execute().use { res ->
+                    val raw = res.body?.string().orEmpty()
+                    val json = runCatching { JSONObject(raw) }.getOrNull()
+                    if (!res.isSuccessful) throw ApiError(res.code,
+                        "HTTP ${res.code} ${res.message} " + (json?.optJSONObject("errors")?.toString()
+                            ?: json?.optString("message").orEmpty()).take(500))
+                    require(json != null && json.has("data")) { "Ungültige Proxmox-Antwort" }
+                    Diagnostics.event("$method $operation HTTP_${res.code} ${trace.summary()}")
+                    json.opt("data")
+                }
+                return@withContext value
+            } catch (e: Exception) {
+                val retry=attempt==1 && method=="GET" && trace.staleRead(e) && isActive &&
+                    !call.isCanceled() && System.nanoTime()<deadline
+                Diagnostics.event("$method $operation ${failureType(e)} ${trace.summary()} retry=$retry")
+                if (!retry) throw e
+                attempt++
             }
-        } catch (e: Exception) {
-            Diagnostics.event("$method $operation ${failureType(e)} ${trace.summary()}")
-            throw e
         }
     }
     fun close() {
