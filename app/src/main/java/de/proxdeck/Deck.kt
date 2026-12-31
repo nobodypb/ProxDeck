@@ -76,7 +76,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
         val key=profileScope(server.toString(),p.user)
         app.watchCache(key,null)
         cacheProfiles=cacheProfiles-key
-        alternates=alternates.filterNot {(k,v)->k==key || (v==server.toString() && k.endsWith("/"+p.user))}
+        alternates=alternates.filterNot {(k,v)->k==key || (v==server.toString() && profiles.any {it.user==p.user && profileScope(origin(it.address).toString(),p.user)==k})}
         if (profiles.none { origin(it.address) == server }) {unlink(server.toString());pins = pins - server.toString()}
         save()
     }
@@ -122,7 +122,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     internal fun storeLimits(id:String,values:Map<Metric,Limits>) {
         val updated=thresholds.updated(id,values)
         val key=scope()
-        app.watchConfig()?.takeIf { it.str("url")==api?.host.toString() && it.str("owner")==api?.user }?.let {
+        app.watchConfig()?.takeIf { it.str("primary").ifEmpty {it.str("url")}==primary && it.str("owner")==api?.user }?.let {
             it.put("limits",encodeThresholds(mapOf("watch" to updated)))
             app.watchPrefs().edit().putString("auth",encrypted(it.toString())).apply()
         }
@@ -145,6 +145,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
         runCatching { network.registerDefaultNetworkCallback(networkEvents) }
             .onFailure { Diagnostics.event("NETWORK unavailable") }
         viewModelScope.launch(Dispatchers.IO) {
+            File(app.cacheDir,"spice").listFiles()?.filter {it.lastModified()<System.currentTimeMillis()-60000}?.forEach {it.delete()}
             File(app.cacheDir,"reports").listFiles()?.filter { it.lastModified() < System.currentTimeMillis()-86400000 }
                 ?.forEach { it.delete() }
         }
@@ -249,7 +250,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
             val certificate = e.review()
             if (certificate != null) {
                 if(connection.host!=server) error("Zertifikat der Ausweichadresse prüfen.")
-            review = ReviewCertificate(server,certificate.leaf,saved)
+                review = ReviewCertificate(server,certificate.leaf,saved)
                 return@runAction
             }
             throw e
@@ -267,12 +268,14 @@ class Deck(val app: Application): AndroidViewModel(app) {
                 try {
                     if (cycle >= 180) { Diagnostics.event("SESSION renew"); connection.renew(); cycle = 0 }
                     refresh(connection)
+                    connection.stale=false
                     if (failures>0) Diagnostics.event("POLL recovered after=$failures")
                     failures=0
                     cycle++
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     tracker.reset()
+                    connection.stale=true
                     failures++
                     Diagnostics.event("POLL failed count=$failures ${failureType(e)}")
                     if (e.review() != null) {
@@ -286,7 +289,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
                         return@launch
                     }
                     warning = "Daten eventuell veraltet · ${e.message}"
-                    if(failoverAllowed(e) && shells.isEmpty() && web==null && !busy) {
+                    if(failures%3==1 && failoverAllowed(e) && shells.isEmpty() && web==null && !busy) {
                         val other=routeFor(profile).singleOrNull {it!=connection.host.toString()}
                         if(other!=null && routeFor(profile).size==2) {
                             val peer=connection.peer(origin(other),checkNotNull(pin(other)))
@@ -295,6 +298,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
                                 ensureActive()
                                 if(shells.isEmpty() && web==null && !busy && other in routeFor(profile)) {
                                     val old=connection
+                                    peer.stale=true
                                     connection=peer
                                     api=peer
                                     old.close()

@@ -24,7 +24,7 @@ import kotlin.math.*
 
 // Android-test-only fixtures. Render the sample content into the debug app's
 // private cache. No system screenshots or network calls are needed.
-internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,picker:Boolean,out:Bundle,roadmap:Boolean=false,health:Boolean=false,limits:Boolean=false) {
+internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,picker:Boolean,out:Bundle,roadmap:Boolean=false,health:Boolean=false,limits:Boolean=false,tools:Boolean=false) {
     lateinit var model:Deck
     val current=mutableStateOf("")
     val cfg=JSONObject("""{"name":"atlas","cores":4,"memory":4096,"onboot":1,"scsi0":"local-lvm:vm-103-disk-0,size=32G","net0":"virtio,bridge=vmbr0,tag=10","digest":"fixture"}""")
@@ -81,6 +81,14 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
                     Box(Modifier.safeDrawingPadding()) {
                         if(name!="") key(name) {
                             when(name) {
+                                "maintenance" -> Sheet { Panel { Maintenance(model,rows[5]) } }
+                                "remote" -> Sheet { Panel {
+                                    FileExplorer(model,vm)
+                                    Spice(model,vm)
+                                    MousePad {null}
+                                } }
+                                "watch" -> Sheet { WatchSettings(model) }
+                                "chart" -> Sheet { History(api,vm) }
                                 "cluster-admin" -> Sheet { Panel { ClusterAdmin(model) } }
                                 "access" -> Sheet { AccessPanel(model) }
                                 "history" -> Sheet { NodeStatus(api,rows[5],0) }
@@ -92,7 +100,7 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
             }
         }
     }
-    val examples=if(limits) listOf("systems","thresholds") else if(health) listOf("alerts","health") else if(roadmap) listOf("history","hardware","backups","access","cluster-admin") else if(picker) listOf("picker","sessions","filtered") else
+    val examples=if(tools) listOf("maintenance","remote","watch","chart") else if(limits) listOf("systems","thresholds") else if(health) listOf("alerts","health") else if(roadmap) listOf("history","hardware","backups","access","cluster-admin") else if(picker) listOf("picker","sessions","filtered") else
         listOf("dashboard","inventory","hardware","guest","light","settings","shell")
     for(name in examples) {
         runOnMainSync {
@@ -135,6 +143,19 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
                 editPercent(activity,1,"60")
                 awaitLabel(activity,"Kritisch muss")
                 editPercent(activity,1,"95")
+            }
+        }
+        when(name) {
+            "maintenance" -> {press("Ausfall simulieren");awaitLabel(activity,"Freier RAM")}
+            "remote" -> {
+                press("Dateien ansehen");press("Schließen")
+                press("SPICE");press("Abbrechen")
+                press("Ziehen");press("Loslassen")
+            }
+            "watch" -> {press("Hintergrundprüfung");awaitLabel(activity,"Token-ID")}
+            "chart" -> {
+                awaitLabel(activity,"Max.")
+                press("Vergrößern");awaitLabel(activity,"Verkleinern")
             }
         }
         if(name=="access") press("Zugriffsverwaltung")
@@ -196,6 +217,7 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
             awaitLabel(activity,"Stand veraltet")
             out.putString("Health","Alert summary, details, node navigation, recovery and stale state passed")
         }
+        else if(tools) out.putString("Tools","Capacity, file and SPICE dialogs, drag toggle, monitoring settings and chart zoom passed")
         else if(roadmap) out.putString("Roadmap","History, hardware, backups, access and cluster passed")
         else if(picker) {
             press("LXC")

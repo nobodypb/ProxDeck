@@ -1,6 +1,40 @@
 # ProxDeck für Android
 
-Lokaler Android-Client für Proxmox VE. Version 1.1.1, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+Lokaler Android-Client für Proxmox VE. Version 1.8.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+
+## Änderungen von 1.2.0 bis 1.8.0
+
+| Version | Wo finde ich die Funktion? | Was ist neu? |
+|---|---|---|
+| 1.2.0 | Zahnrad auf der Übersicht, Lupe in der App, Inventar | Module ausblenden und sortieren, Ressourcen und Tasks suchen, Treffer direkt öffnen. Tags, Status, Verbrauch und Zeitpunkt der Abfrage sind sichtbar. |
+| 1.3.0 | Mehr → Hintergrundprüfung | Lokale Android-Benachrichtigungen bei Änderungen, Ruhezeiten, SMART und Prüfung des Backup-Alters. |
+| 1.4.0 | Anmeldung und Mehr → Verbindung und Offline-Daten | API-Token, Ausweichadresse mit VPN-Präferenz und optionale verschlüsselte Offline-Übersicht. |
+| 1.5.0 | Inventar → Sammelaktion, Gast → Hardware | Gäste nacheinander starten, herunterfahren, neu starten oder sichern. Aktive und vorgemerkte Werte mit dem Entwurf vergleichen, Tags und Notizen bearbeiten, IP-Adressen kopieren. |
+| 1.6.0 | Android-Widgets, Verlauf, Laufwerke | Widget für den letzten Prüflauf. Im Diagramm tippen oder ziehen, um einzelne Zeitpunkte zu lesen. Vergrößerung und SMART-Temperatur, sofern gemeldet. Im Knoten-Terminal bereitet das Menü den Befehl `sensors` vor. |
+| 1.7.0 | Knoten → Ceph und ZFS sowie Wartung | Pools, Ceph-Gesundheit, OSD-Scrub und Deep Scrub, ZFS-Status, Ausfallsimulation und Migrationsvorschläge für laufende Gäste. |
+| 1.8.0 | VM → Grafische Konsole, Zugriff, Storage | noVNC-Touchpad, SPICE-Übergabe, Dateivorschau für Linux-VMs und Suche in Storage-Inhalten. |
+
+### Hintergrundprüfung einrichten
+
+1. Einen separaten Proxmox-API-Token mit möglichst wenigen Rechten anlegen. Konto und Token benötigen Leserechte auf den zu prüfenden Ressourcen. ProxDeck prüft die Sichtbarkeit beim Einrichten. Es kann nicht garantieren, dass der Token ausschließlich Leserechte besitzt.
+2. Unter **Mehr → Hintergrundprüfung** die vollständige Token-ID, etwa `monitor@pve!android`, und das Geheimnis eintragen. Optional den Namen eines Backup-Storages und Gast-IDs angeben. Ohne IDs prüft die App alle sichtbaren Gäste außer Vorlagen. Sie bewertet die Zeit des letzten sichtbaren Backups auf diesem Storage. Fehlende Nachweise und Lesefehler erscheinen als ungeklärt. Eine Wiederherstellungsprüfung ist separat nötig.
+3. Ruhezeit als lokale volle Stunden eingeben. Gleiche Stunden schalten sie aus. Kritische Befunde umgehen die Ruhezeit. In Android Benachrichtigungen erlauben. Nach dem Aktivieren lässt sich über **Jetzt prüfen** ein zusätzlicher Abruf starten. Ergebnisse stehen im Untermenü und als Zusammenfassung im Widget. Das Widget zeigt einen Zeitstempel und markiert bei der Aktualisierung über 45 Minuten alte Ergebnisse als veraltet.
+4. Android plant einen Job etwa alle 15 Minuten. Energiesparen, Netz und Geräteeinstellungen können ihn verzögern. Pro Gerät ist ein Überwachungsprofil aktiv. Der Token bleibt verschlüsselt auf dem Gerät und der Job läuft auch nach der Abmeldung am eingestellten Host weiter. **Abschalten und Token löschen** entfernt den lokal hinterlegten Token und den Prüfbericht. Das serverseitige Token kann separat in Proxmox widerrufen werden.
+
+### Anmeldung und Netzwechsel
+
+- Für Token-Login die vollständige ID ins Benutzerfeld schreiben. Das Geheimnis für die interaktive Anmeldung wird nur in der Sitzung verwendet. Für Weboberfläche und noVNC mit Benutzername und Passwort anmelden. Verfügbarkeit der Konsolen hängt von Server und Berechtigungen ab.
+- Die zweite Adresse zuerst mit demselben Konto anmelden und den Fingerabdruck unabhängig vergleichen. Nur Adressen desselben Clusters ausdrücklich verknüpfen. Beide können Anmeldedaten oder Tickets erhalten. Bei VPN lässt sich beim Anmelden die zweite Adresse bevorzugen. ProxDeck startet selbst keinen VPN-Tunnel.
+- Bei bestimmten Netz- und Gatewayfehlern kann die Übersicht den Host wechseln. Offene Shells, Webansichten und laufende Bedienaktionen verhindern den Wechsel. Nach einem fehlgeschlagenen Abruf sperrt der native API-Client Änderungen bis zur erfolgreichen Aktualisierung. Schreibaufträge werden nicht automatisch wiederholt. Bei unklarem Ausgang die Tasks kontrollieren.
+- Die Offline-Übersicht ist standardmäßig aus. Nach Aktivierung wird eine reduzierte Momentaufnahme im Abstand von etwa einer Minute gespeichert. Sie ist auf dem Anmeldebildschirm auch ohne erneute Serveranmeldung lesbar. Das Abschalten löscht sie.
+
+### Grenzen und sichere Bedienung
+
+- Bei Sammelaktionen gibt es vor der Ausführung eine Vorschau und pro Gast eine erneute Zustandsprüfung. Der erste Fehler oder ein unklarer Task stoppt die Reihe. Bereits gestartete Aufträge laufen auf dem Cluster weiter.
+- Die Simulation verteilt maximalen Gast-RAM auf sichtbare Online-Knoten und schätzt die Mehrheit bei gleich gewichteten Stimmen. QDevice, Reserven, HA-Regeln, CPU und lokaler Speicher können die tatsächliche Entscheidung ändern. Jede Migration erfordert eine Bestätigung. Einen ZFS-Scrub bereitet die Shell vor. Erst Einfügen und Enter führen den Befehl aus.
+- Im noVNC-Touchpad bewegt Wischen den Zeiger. Tippen klickt links, längeres Drücken rechts. **Ziehen** hält die linke Taste bis **Loslassen** gedrückt. Die Funktion hängt von der noVNC-Webseite des Servers ab.
+- SPICE setzt ein geeignetes VM-Anzeigegerät, einen erreichbaren Proxy auf Port 3128 und einen externen Android-Client für Virt-Viewer-Dateien voraus. Nur einen vertrauenswürdigen Client wählen. Die Datei enthält ein kurzlebiges Ticket. ProxDeck widerruft den Lesezugriff nach einer Minute. Bereits vom Client erstellte Kopien bleiben außerhalb der App.
+- **Dateien ansehen** benötigt den QEMU-Gastagenten in einer Linux-VM, GNU find und die entsprechenden Exec- und Dateileserechte. Nach Bestätigung liest die App pro Ordner über den Agenten mit dessen Systemrechten. Sie zeigt reguläre Dateien und Verzeichnisse und bietet eine Textvorschau bis 64 KiB. Auf Knoten und LXCs ist der Dateimanager ein vorbereiteter Shell-Aufruf für das dort zu installierende `mc`. Die Storage-Suche filtert die von Proxmox gemeldeten Inhalte.
 
 ## Änderungen in 1.1.1
 
@@ -124,7 +158,7 @@ Es werden keine Hostnamen, IP-Adressen, Benutzernamen, URLs, Nutzdaten, Passwör
 - **Shell** startet die Proxmox-Node-Shell, LXC-Konsole oder serielle VM-Konsole. Letztere benötigt einen seriellen Port und eine Gastkonfiguration mit serieller Ausgabe. Für noVNC im Inventar die VM und **Grafische Konsole** wählen. Die Schriftgröße der grafischen Konsole legt das Gastsystem fest. Für Node-Shells kann Proxmox zusätzliche Berechtigungen oder ein PAM-Konto verlangen.
 - **Terminal** unterstützt mehrere Tabs, Zoom, Sondertasten und einrastende Modifikatoren für die nächste Eingabe. Kurzes Tippen auf Ctrl, Alt oder Umschalt aktiviert die Taste einmalig. Langes Drücken stellt sie fest, erneutes Tippen löst sie. Halten einer Pfeiltaste wiederholt die Bewegung. FN wechselt zwischen der Hauptbelegung und F1 bis F12, Einfügen, Entfernen und einer horizontal verschiebbaren Zeichenleiste. Das Tastatursymbol blendet die Android-Tastatur um. Über die drei Punkte Auswahl, Zwischenablage, Farben und Bausteine öffnen. Der Plusknopf öffnet die Zielauswahl. Die App hält Sitzungen während der Navigation im Speicher. Android kann den Prozess trotzdem beenden. Nach einem Verbindungsabbruch öffnet „Neu verbinden“ eine neue Sitzung. Für dauerhafte Arbeiten z. B. tmux auf dem Ziel verwenden.
 - **Tasks** zeigt die letzten Cluster-Aufträge, zusätzliche serverseitige Filter und bis zu 1.000 Protokollzeilen pro Task. Eine positive API-Antwort bedeutet bei asynchronen Aktionen nur die Annahme. Den Abschluss im Taskprotokoll prüfen.
-- **Web-UI** öffnet die Desktopoberfläche des angemeldeten Hosts mit `?mobile=0`. Die Ansicht erlaubt Zoom, Dateiauswahl, direkte Downloads und vom Nutzer geöffnete Zusatzfenster. Fremde Hosts, Browser-Erweiterungen, externe SPICE-Clients und Blob-Downloads sind nicht abgedeckt. Bei externer Dateiauswahl kann die App-Sperre die Webansicht neu aufbauen.
+- **Web-UI** öffnet die Desktopoberfläche des angemeldeten Hosts mit `?mobile=0`. Die Ansicht erlaubt Zoom, Dateiauswahl, direkte Downloads und vom Nutzer geöffnete Zusatzfenster. Fremde Hosts, Browser-Erweiterungen und Blob-Downloads sind in der Webansicht nicht abgedeckt. Die SPICE-Übergabe ist in der nativen VM-Ansicht verfügbar. Bei externer Dateiauswahl kann die App-Sperre die Webansicht neu aufbauen.
 
 ## Zusatztastatur
 
@@ -151,6 +185,8 @@ Für einen isolierten Android-Test der Eingabefelder auf einem Testgerät die De
 ./gradlew installDebug installDebugAndroidTest
 adb shell am instrument -w de.proxdeck.debug.test/de.proxdeck.InputProbe
 ```
+
+Mit `adb shell am instrument -w -e tools true de.proxdeck.debug.test/de.proxdeck.InputProbe` die Wartungsschätzung, Dateidialoge, SPICE-Bestätigung, Ziehmodus, Hintergrundoptionen und Diagrammvergrößerung mit Beispieldaten prüfen. Dabei werden keine Gastbefehle ausgeführt.
 
 Mit `adb shell am instrument -w -e limits true de.proxdeck.debug.test/de.proxdeck.InputProbe` die Systemauswahl, ungültige Grenzwerte, Speichern für einen einzelnen Knoten und Zurücksetzen im isolierten Android-Test prüfen.
 

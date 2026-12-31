@@ -27,7 +27,7 @@ internal fun Context.watchPrefs()=getSharedPreferences("health_job",0)
 internal fun Context.watchConfig(key:String="auth")=runCatching {watchPrefs().getString(key,null)?.let { JSONObject(decrypted(it)) }}.getOrNull()
 private const val WATCH=1812
 internal fun Context.stopWatch(host:String?=null) {
-    if(host!=null && watchConfig()?.str("url")!=host) return
+    if(host!=null && watchConfig()?.let {it.str("url")==host || it.str("primary")==host}!=true) return
     watchPrefs().edit().clear().apply()
     updateWidget()
     getSystemService(JobScheduler::class.java).cancel(WATCH)
@@ -85,6 +85,14 @@ private suspend fun scan(api:Api,o:JSONObject):Health {
     return health.copy(findings=(health.findings+extra).sortedBy {it.level})
 }
 
+private fun Context.storeResult(health:Health) {
+    val findings=health.findings
+    val summary=health.summary.ifBlank {"Keine Auffälligkeiten"}
+    watchPrefs().edit().putString("result",encrypted(JSONObject().put("summary",summary)
+        .put("time",System.currentTimeMillis()).put("rows",JSONArray(findings.take(40).map {it.title+" · "+it.detail})).toString())).apply()
+    updateWidget()
+}
+
 class HealthService:JobService() {
     private var running:Job?=null
     override fun onStartJob(params:JobParameters):Boolean {
@@ -109,9 +117,7 @@ class HealthService:JobService() {
         val prefs=watchPrefs()
         val findings=health.findings
         val summary=health.summary.ifBlank {"Keine Auffälligkeiten"}
-        prefs.edit().putString("result",encrypted(JSONObject().put("summary",summary)
-            .put("time",System.currentTimeMillis()).put("rows",JSONArray(findings.take(40).map {it.title+" · "+it.detail})).toString())).apply()
-        updateWidget()
+        storeResult(health)
         if(findings.none {it.level==Severity.CRITICAL} && quiet(LocalTime.now().hour,o.getInt("from"),o.getInt("to"))) return
         val signature=findings.map {it.level.name+it.title.replace(Regex("[0-9]+[.,][0-9]+ %"),"%")}.sorted().joinToString("|").hashCode()
         if(signature==prefs.getInt("sent",0)) return
@@ -136,7 +142,7 @@ class HealthService:JobService() {
     Panel {
         OptionRow("Hintergrundprüfung",saved?.let {"Aktiv · "+origin(it.str("url")).host} ?: "Aus · Alarme, Ruhezeiten und Backup-Alter") {show=!show}
         if(!show) return@Panel
-        val current=saved?.takeIf {it.str("url")==api.host.toString() && it.str("owner")==api.user}
+        val current=saved?.takeIf {it.str("primary").ifEmpty {it.str("url")}==d.primary && it.str("owner")==api.user}
         var id by remember {mutableStateOf(current?.str("id").orEmpty())}
         var secret by remember {mutableStateOf("")}
         var from by remember {mutableStateOf(current?.str("from") ?: "22")}
@@ -146,12 +152,39 @@ class HealthService:JobService() {
         var hours by remember {mutableStateOf(current?.str("hours") ?: "36")}
         var smart by remember {mutableStateOf(current?.optBoolean("smart") ?: false)}
         if(saved!=null) {
-            if(current!=null) context.watchConfig("result")?.let {res->
-                Muted(java.util.Date(res.getLong("time")).toString())
-                Heading(res.str("summary"))
-                val rows=res.getJSONArray("rows")
-                repeat(rows.length()){Muted(rows.getString(it))}
-            } ?: Muted("Erste Prüfung steht aus.")
+            if(current!=null) {
+                val revision=current.str("revision")
+                var reading by remember { mutableStateOf(false) }
+                var result by remember(revision) { mutableStateOf(context.watchConfig("result")) }
+                DisposableEffect(revision) {
+                    val prefs=context.watchPrefs()
+                    val listener=SharedPreferences.OnSharedPreferenceChangeListener {_,key->
+                        if(key=="result" || key==null) result=context.watchConfig("result")
+                    }
+                    prefs.registerOnSharedPreferenceChangeListener(listener)
+                    onDispose {prefs.unregisterOnSharedPreferenceChangeListener(listener)}
+                }
+                OutlinedButton({
+                    d.runAction {
+                        reading=true
+                        val client=Api(origin(current.str("url")),current.str("id"),fingerprint=current.str("pin"))
+                        try {
+                            client.setToken(current.str("secret"))
+                            val findings=scan(client,current)
+                            if(context.watchConfig()?.str("revision")==revision) {
+                                context.storeResult(findings)
+                                result=context.watchConfig("result")
+                            }
+                        } finally {client.close();reading=false}
+                    }
+                },enabled=!d.busy) {Text(if(reading)"Prüfung läuft …" else "Jetzt prüfen")}
+                result?.let {res->
+                    Muted(java.util.Date(res.getLong("time")).toString())
+                    Heading(res.str("summary"))
+                    val rows=res.getJSONArray("rows")
+                    repeat(rows.length()){Muted(rows.getString(it))}
+                } ?: Muted("Erste Prüfung steht aus.")
+            }
             OutlinedButton({context.stopWatch();saved=null;secret="";show=false}) {Text("Abschalten und Token löschen")}
         }
         Muted("Ein Profil pro Gerät. Nur Lesetoken mit Audit-Rechten verwenden. Die App speichert ihn verschlüsselt und prüft auch nach Abmeldung etwa alle 15 Minuten, soweit Android und Netzwerk es zulassen.")
@@ -172,13 +205,14 @@ class HealthService:JobService() {
             d.runAction {
                 require(from.toIntOrNull() in 0..23 && to.toIntOrNull() in 0..23) {"Stunden von 0 bis 23 eingeben"}
                 require(store.isBlank() || (hours.toIntOrNull() in 1..87600 && (ids.isBlank() || ids.split(',').all {it.trim().toIntOrNull() in 100..999999999}))) {"Backup-Alter und Gast-IDs prüfen"}
-                val key=secret.ifEmpty {current?.takeIf {it.str("id")==id}?.str("secret").orEmpty()}
+                val key=secret.ifEmpty {current?.takeIf {it.str("id")==id && it.str("url")==api.host.toString() && it.str("pin")==api.fingerprint}?.str("secret").orEmpty()}
+                require(key.isNotBlank()) {"Für diese Adresse und Token-ID das Geheimnis eingeben."}
                 val pin=checkNotNull(api.fingerprint)
                 val test=Api(api.host,id,fingerprint=pin)
                 try {test.setToken(key);require(test.request("/cluster/resources").rows().isNotEmpty()) {"Keine Ressourcen sichtbar"}}
                 finally {test.close()}
                 if(api!==d.api)return@runAction
-                val o=JSONObject().put("url",api.host.toString()).put("pin",pin).put("owner",api.user)
+                val o=JSONObject().put("primary",d.primary).put("url",api.host.toString()).put("pin",pin).put("owner",api.user)
                     .put("id",id).put("secret",key).put("from",from.toInt()).put("to",to.toInt()).put("store",store)
                     .put("hours",hours.toIntOrNull() ?: 36).put("ids",ids).put("smart",smart).put("revision",java.util.UUID.randomUUID().toString())
                     .put("limits",encodeThresholds(mapOf("watch" to d.thresholds)))

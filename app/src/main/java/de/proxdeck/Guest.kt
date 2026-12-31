@@ -79,9 +79,17 @@ import androidx.compose.ui.graphics.Color
                             if(vm && running) TextButton({d.open(r)},Modifier.fillMaxWidth()) {Text("Serielle Konsole")}
                         }
                         Panel {
-                            if(running) GuestNetwork(checkNotNull(d.api),r)
-                            if(!template) ThresholdLink(d,r)
                             if(!template) Power(d,r,select)
+                            if(running) {
+                                HorizontalDivider()
+                                Heading("Zugriff")
+                                GuestNetwork(checkNotNull(d.api),r)
+                                FileExplorer(d,r)
+                                if(vm) Spice(d,r)
+                            }
+                            HorizontalDivider()
+                            Heading("Verwaltung")
+                            if(!template) ThresholdLink(d,r)
                             OptionRow("Migrieren","Von ${r.node} auf einen anderen Node") {choose("$b/migrate")}
                             OptionRow("Klonen","Vollständige Kopie erstellen") {choose("$b/clone")}
                         }

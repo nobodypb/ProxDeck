@@ -24,6 +24,7 @@ fun Api.sameOrigin(url: String): Boolean {
 
 @Composable fun Browser(d: Deck, web: Web) {
     val api = d.api!!
+    var pad by remember {mutableStateOf(false)}
     val views = remember { mutableStateListOf<WebView>() }
     var choose by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     var download by remember { mutableStateOf("") }
@@ -61,11 +62,13 @@ fun Api.sameOrigin(url: String): Boolean {
     Column(Modifier.fillMaxSize()) {
         Strip {
             TextButton({close()}) {Text("←  ${web.title}")}
+            if(api.sameOrigin(web.url) && web.url.toHttpUrlOrNull()?.queryParameter("novnc")=="1")
+                FilterChip(pad,{pad=!pad},{Text("Touchpad")})
             TextButton({views.lastOrNull()?.zoomOut()}) {Text("−")}
             TextButton({views.lastOrNull()?.zoomIn()}) {Text("+")}
             TextButton({views.lastOrNull()?.reload()}) {Text("Neu laden")}
         }
-        AndroidView(modifier=Modifier.fillMaxSize(),factory={ context ->
+        AndroidView(modifier=Modifier.fillMaxWidth().weight(1f),factory={ context ->
             val container = FrameLayout(context)
             fun addWindow(): WebView {
                 val view = WebView(context)
@@ -148,5 +151,6 @@ fun Api.sameOrigin(url: String): Boolean {
             }
             container
         })
+        if(pad) MousePad {views.lastOrNull()}
     }
 }

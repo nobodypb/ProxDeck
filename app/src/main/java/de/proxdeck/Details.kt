@@ -120,6 +120,7 @@ import org.json.*
                 "storage" -> listOf("Storage" to "$b/status")
                 else -> listOf("Konfiguration" to "$b/config","Status" to "$b/status/current")
             }
+            if(r.kind=="node") FileExplorer(d,r)
             ThresholdLink(d,r)
             Reports(d,reports)
             TextButton({reload++}) {Text("Aktualisieren")}
@@ -160,11 +161,14 @@ import org.json.*
         }
         if(r.kind=="storage") {
             StorageTransfer(d,r)
-            Heading("Inhalte")
-            content.forEach { item ->
+            var query by remember(b) {mutableStateOf("")}
+            Field("Dateien filtern · Name, Typ, Gast-ID",query){query=it}
+            Heading("Inhalte · ${content.size}")
+            content.filter {item->listOf("volid","content","vmid","format").any {item.str(it).contains(query.trim(),true)}}.forEach { item ->
                 val vol=item.str("volid")
                 Panel {
-                    Text(vol)
+                    androidx.compose.foundation.text.selection.SelectionContainer {Text(vol)}
+                    Muted(listOf(item.str("content"),item.str("format")).filter {it.isNotBlank()}.joinToString(" · "))
                     Muted("%.2f GiB".format(item.optDouble("size",0.0)/1073741824))
                     if (item.str("content")=="backup") {
                         OutlinedButton({

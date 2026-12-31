@@ -43,6 +43,7 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
         client.newBuilder().connectionPool(ConnectionPool(0,1,TimeUnit.SECONDS)).build()
     }
     @Volatile private var auth: Auth? = null
+    @Volatile internal var stale=false
     @Volatile private var token:String?=null
     val tokenMode get()=token!=null
     internal fun setToken(secret:String) {
@@ -84,6 +85,7 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
 
     private suspend fun exchange(path:String,method:String,fields:Map<String,String>,upload:RequestBody?,envelope:Boolean):Any? =
         withContext(Dispatchers.IO) {
+        check(!stale || method=="GET" || path=="/access/ticket") {"Keine aktuellen Clusterdaten. Bitte Verbindung abwarten."}
         val form = method in listOf("POST","PUT")
         val body = if (form) upload ?: FormBody.Builder().apply {
             fields.forEach { (k,v) -> add(k,v) }
