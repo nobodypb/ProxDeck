@@ -94,6 +94,7 @@ import org.connectbot.terminal.*
                             item(if(green)"Weiße Schrift" else "Grüne Schrift") {green=!green}
                             if(d.warning.isNotBlank()) item("Verbindungsstatus") {d.message=d.warning}
                             item("Sitzung schließen") {confirmClose=true}
+                            if(s.target.kind=="node") item("Temperaturen · sensors") {paste="sensors"}
                             if(d.snippets.isNotEmpty()) {
                                 HorizontalDivider()
                                 Text("Befehlsbausteine",Modifier.padding(16.dp),style=MaterialTheme.typography.labelMedium)

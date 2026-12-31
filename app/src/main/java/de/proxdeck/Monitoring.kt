@@ -1,6 +1,9 @@
 package de.proxdeck
 
 import androidx.compose.foundation.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -67,6 +70,21 @@ internal fun sample(row:JSONObject,metric:String):Double? {
     }
 }
 
+internal fun sensorTemperature(disk:JSONObject):Double? {
+    val attr=disk.optJSONArray("attributes").rows().firstOrNull {
+        it.optInt("id") in listOf(194,190) || it.str("name").contains("Temperature",true)
+    }
+    val raw=attr?.str("raw")?.substringBefore(" ")?.toDoubleOrNull()
+    val nvme=Regex("(?im)^Temperature: +(-?[0-9]+) +Celsius").find(disk.str("text"))?.groupValues?.get(1)?.toDoubleOrNull()
+    return (disk.str("temperature").toDoubleOrNull() ?: raw ?: nvme)?.takeIf {it in -40.0..150.0}
+}
+
+internal fun pointIndex(times:List<Long>,fraction:Float):Int {
+    if(times.isEmpty())return -1
+    val t=times.first()+((times.last()-times.first())*fraction.coerceIn(0f,1f)).toLong()
+    return times.indices.minBy {kotlin.math.abs(times[it]-t)}
+}
+
 @Composable internal fun History(api:Api,r:JSONObject) {
     var period by remember { mutableStateOf("hour") }
     var metric by remember { mutableStateOf("cpu") }
@@ -105,7 +123,18 @@ internal fun sample(row:JSONObject,metric:String):Double? {
                 val start=times.first()
                 val duration=(times.last()-start).coerceAtLeast(1)
                 val step=times.zipWithNext {a,b->b-a}.sorted().let {it.getOrNull(it.size/2) ?: 0L}
-                Canvas(Modifier.fillMaxWidth().height(104.dp).semantics {contentDescription=caption}) {
+                var selected by remember(times,metric){mutableIntStateOf(-1)}
+                var zoom by remember { mutableStateOf(false) }
+                Canvas(Modifier.fillMaxWidth().height(if(zoom)238.dp else 104.dp).semantics {contentDescription=caption}
+                    .pointerInput(times,metric){detectTapGestures { selected=pointIndex(times,it.x/size.width) }}
+                    .pointerInput(times,metric){detectHorizontalDragGestures {change,_->
+                        change.consume()
+                        selected=pointIndex(times,change.position.x/size.width)
+                    }}) {
+                    if(selected in times.indices) {
+                        val x=size.width*(times[selected]-start)/duration
+                        drawLine(primary,Offset(x,0f),Offset(x,size.height),1.dp.toPx())
+                    }
                     for(i in 0..4) {
                         val y=size.height*i/4
                         drawLine(primary.copy(alpha=.14f),Offset(0f,y),Offset(size.width,y),1.dp.toPx())
@@ -124,6 +153,13 @@ internal fun sample(row:JSONObject,metric:String):Double? {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                     Muted(df.format(Date(start*1000)))
                     Muted(df.format(Date(times.last()*1000)))
+                }
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        if(selected in times.indices) Text(df.format(Date(times[selected]*1000))+" · "+(series[selected]?.let {format(it)} ?: "Messlücke"))
+                        else Muted("Tippen oder ziehen")
+                    }
+                    TextButton({zoom=!zoom}) {Text(if(zoom)"Verkleinern" else "Vergrößern")}
                 }
             }
         }
@@ -168,6 +204,7 @@ internal fun sample(row:JSONObject,metric:String):Double? {
                 disk.optDouble("wearout").takeIf {it.isFinite() && it>=0}?.let {Fact("Verschleiß","%.0f %%".format(it))}
                 if(smart) Fetch(path to revision,{api.request("$b/disks/smart",fields=mapOf("disk" to path)) as JSONObject}) {data->
                     Fact("SMART",data.str("health"))
+                    (sensorTemperature(data) ?: sensorTemperature(disk))?.let {Fact("Temperatur","%.1f °C".format(it))}
                     if(data.str("health")!=disk.str("health")) diskFindings(data,wear).forEach { HealthRow(it) }
                     data.optJSONArray("attributes").rows().forEach { Fact(it.str("name"),it.str("raw").ifBlank {it.str("value")}) }
                     if(data.str("text").isNotBlank()) Text(data.str("text"),Modifier.horizontalScroll(rememberScrollState()),fontSize=12.sp,fontFamily=FontFamily.Monospace)

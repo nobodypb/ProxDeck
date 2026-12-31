@@ -29,6 +29,7 @@ private const val WATCH=1812
 internal fun Context.stopWatch(host:String?=null) {
     if(host!=null && watchConfig()?.str("url")!=host) return
     watchPrefs().edit().clear().apply()
+    updateWidget()
     getSystemService(JobScheduler::class.java).cancel(WATCH)
     getSystemService(NotificationManager::class.java).cancel(WATCH)
 }
@@ -110,6 +111,7 @@ class HealthService:JobService() {
         val summary=health.summary.ifBlank {"Keine Auffälligkeiten"}
         prefs.edit().putString("result",encrypted(JSONObject().put("summary",summary)
             .put("time",System.currentTimeMillis()).put("rows",JSONArray(findings.take(40).map {it.title+" · "+it.detail})).toString())).apply()
+        updateWidget()
         if(findings.none {it.level==Severity.CRITICAL} && quiet(LocalTime.now().hour,o.getInt("from"),o.getInt("to"))) return
         val signature=findings.map {it.level.name+it.title.replace(Regex("[0-9]+[.,][0-9]+ %"),"%")}.sorted().joinToString("|").hashCode()
         if(signature==prefs.getInt("sent",0)) return
