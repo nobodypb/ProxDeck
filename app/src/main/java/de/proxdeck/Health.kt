@@ -45,7 +45,7 @@ internal class HealthTracker {
     fun reset() { last=null; streaks=emptyMap() }
 
     fun sample(resources:List<JSONObject>,cluster:List<JSONObject>?,tasks:List<JSONObject>?,
-               elapsed:Long,wallTime:Long):Health {
+               elapsed:Long,wallTime:Long,thresholds:Thresholds=Thresholds()):Health {
         val issues=mutableListOf<Finding>()
         val next=mutableMapOf<String,Int>()
         val consecutive=last?.let { elapsed-it in 1 until STALE_MS }==true
@@ -93,27 +93,34 @@ internal class HealthTracker {
                     if(r.kind!="qemu") {
                         val disk=r.ratio("disk")
                         if(disk==null && (node || storage)) missing.add("$title · Disk")
-                        if(disk!=null && disk>=.85) {
+                        if(disk!=null) thresholds.get(id,Metric.DISK).level(disk)?.let { severity ->
                             val label=if(node)"Systemdisk" else if(storage)"Storage" else "Root-Disk"
-                            report(if(disk>=.95)Severity.CRITICAL else Severity.WARNING,
+                            report(severity,
                                 "$label ${percent(disk)}","Belegung prüfen und Speicher freigeben.")
                         }
                     }
                     if(storage) continue
-                    fun load(metric:String,value:Double?) {
+                    fun load(metric:Metric,value:Double?) {
                         if(value==null) {
                             if(node) missing.add("$title · $metric")
                             return
                         }
-                        val key="$id/$metric"
-                        if(value>=.90) {
+                        val limits=thresholds.get(id,metric)
+                        fun sustained(limit:Int?,level:Severity):Boolean {
+                            if(limit==null || value<limit/100.0) return false
+                            val key="$id/$metric/$level/$limit"
                             val n=if(consecutive) (streaks[key] ?: 0)+1 else 1
                             next[key]=n.coerceAtMost(3)
-                            if(n>=3) report(Severity.WARNING,"$metric ${percent(value)}","Mindestens drei hohe Messwerte in Folge. Verlauf prüfen.")
+                            return n>=3
                         }
+                        // Track both independently. A single spike cannot escalate an existing warning.
+                        val warn=sustained(limits.warning,Severity.WARNING)
+                        val critical=sustained(limits.critical,Severity.CRITICAL)
+                        if(warn || critical) report(if(critical) Severity.CRITICAL else Severity.WARNING,
+                            "$metric ${percent(value)}","Mindestens drei Messwerte in Folge ab ${if(critical) limits.critical else limits.warning} %. Verlauf prüfen.")
                     }
-                    load("CPU",r.optDouble("cpu").takeIf {it.isFinite() && it>=0})
-                    load("RAM",r.ratio("mem"))
+                    load(Metric.CPU,r.optDouble("cpu").takeIf {it.isFinite() && it>=0})
+                    load(Metric.RAM,r.ratio("mem"))
                 }
             }
         }
@@ -137,7 +144,7 @@ internal class HealthTracker {
     }
 }
 
-internal fun diskFindings(disk:JSONObject):List<Finding> = buildList {
+internal fun diskFindings(disk:JSONObject,limits:Limits=Metric.WEAR.defaults):List<Finding> = buildList {
     val status=disk.str("health").uppercase()
     when {
         status in listOf("FAILED","FAIL","FAILING","BAD","CRITICAL") || status.startsWith("FAILED!") ->
@@ -146,6 +153,6 @@ internal fun diskFindings(disk:JSONObject):List<Finding> = buildList {
         status !in listOf("PASSED","OK","HEALTHY") -> add(Finding(Severity.WARNING,"SMART · $status","Laufwerksdaten prüfen."))
     }
     val wear=disk.optDouble("wearout")
-    if(wear.isFinite() && wear>=80) add(Finding(if(wear>=95)Severity.CRITICAL else Severity.WARNING,
-        "SSD-Verschleiß ${percent(wear/100)}","Ersatz einplanen und Backup prüfen."))
+    limits.level(wear/100)?.let { level -> add(Finding(level,
+        "SSD-Verschleiß ${percent(wear/100)}","Ersatz einplanen und Backup prüfen.")) }
 }

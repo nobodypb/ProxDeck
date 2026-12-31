@@ -1,6 +1,22 @@
 # ProxDeck für Android
 
-Lokaler Android-Client für Proxmox VE. Version 1.1.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+Lokaler Android-Client für Proxmox VE. Version 1.1.1, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+
+## Änderungen in 1.1.1
+
+Unter **Mehr → Warnschwellen** den **Profilstandard** oder ein einzelnes System auswählen. Die Suche findet Namen, Gast-ID, Typ und Knoten. Die gleichen Einstellungen sind im Systemzustand und in den jeweiligen Ressourcendetails erreichbar.
+
+| Messgröße | Verfügbar für | Warnung ab | Kritisch ab |
+|---|---|---|---|
+| CPU | Knoten, VM, LXC | 90 % | Aus |
+| Arbeitsspeicher | Knoten, VM, LXC | 90 % | Aus |
+| Belegung | Systemdisk, LXC-Root-Disk, Storage | 85 % | 95 % |
+| SSD-Verschleiß | Alle SSDs des jeweiligen Knotens beim Öffnen der Laufwerke | 80 % | 95 % |
+
+- Je Messgröße lassen sich Warnung und kritische Stufe von 1 bis 100 % einstellen. Das jeweilige Feld leeren, um die Stufe auszuschalten. Sind beide aktiv, muss der kritische Wert höher liegen. Ausfälle, Quorumverlust und explizite SMART-Fehler werden unabhängig davon gemeldet.
+- **Speichern** übernimmt die Werte ab der nächsten Abfrage. Die farbigen Balken bei Gästen zeigen den aktuellen Messwert. Für CPU und RAM meldet die Übersicht jede Stufe erst ab drei aufeinanderfolgenden Messungen am oder über dem jeweiligen Grenzwert.
+- Eine eigene Messgröße ersetzt beide Stufen des Profilstandards. Alle übrigen Messgrößen folgen dem Profil. **Zurücksetzen** übernimmt den Profilwert, im Profil den ursprünglichen Standard. **Alle zurücksetzen** betrifft nur das geöffnete Menü. Änderungen mit **Speichern** bestätigen. Zurück ohne Speichern verwirft den Entwurf.
+- Die App speichert die Werte lokal verschlüsselt, getrennt nach Serveradresse mit Port und Benutzer samt Realm. Ein Gast behält seine eigenen Werte bei einer Migration im selben Profil. Bei Wiederverwendung einer Gast-ID die Grenzwerte überprüfen. Die Einstellungen verändern keine Proxmox-Konfiguration.
 
 ## Änderungen in 1.1.0
 
@@ -135,6 +151,8 @@ Für einen isolierten Android-Test der Eingabefelder auf einem Testgerät die De
 ./gradlew installDebug installDebugAndroidTest
 adb shell am instrument -w de.proxdeck.debug.test/de.proxdeck.InputProbe
 ```
+
+Mit `adb shell am instrument -w -e limits true de.proxdeck.debug.test/de.proxdeck.InputProbe` die Systemauswahl, ungültige Grenzwerte, Speichern für einen einzelnen Knoten und Zurücksetzen im isolierten Android-Test prüfen.
 
 Mit `adb shell am instrument -w -e roadmap true de.proxdeck.debug.test/de.proxdeck.InputProbe` die Verlaufsansicht, Hardware, Backups, Benutzer und Clusterverwaltung mit lokalen Beispieldaten testen.
 

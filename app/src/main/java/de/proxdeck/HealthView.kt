@@ -82,6 +82,8 @@ import java.text.DateFormat
         Row(Modifier.widthIn(max=840.dp).fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             IconButton({d.healthOpen=false}) {Icon(Icons.AutoMirrored.Filled.ArrowBack,"Zurück")}
             Heading("Systemzustand")
+            Spacer(Modifier.weight(1f))
+            TextButton({d.limitPage=LimitPage()}) {Text("Warnschwellen")}
         }
         LazyColumn(Modifier.widthIn(max=840.dp).fillMaxSize(),contentPadding=PaddingValues(12.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -112,7 +114,7 @@ import java.text.DateFormat
                 Panel {
                     Heading("Was wird geprüft?")
                     Muted("Quorum, Knoten, Gaststatus, HA-Fehler und Storage. Ausgeschaltete Gäste und deaktivierte Speicher sind zulässig.")
-                    Muted("Disk ab 85 % belegt, kritisch ab 95 %. Bei VMs ist die Belegung im Gast nicht sichtbar. CPU und RAM ab 90 % in drei aufeinanderfolgenden Abfragen.")
+                    Muted("Grenzwerte je System unter Warnschwellen. CPU und RAM werden nach drei Messwerten in Folge gemeldet. Bei VMs ist die Belegung im Gast nicht sichtbar.")
                     Muted("Nur sichtbare, zuletzt gemeldete Tasks der letzten 24 Stunden. Ein fehlgeschlagener Task bleibt auch nach einem erfolgreichen neuen Versuch in der Liste.")
                     Muted("SMART und SSD-Verschleiß werden beim Öffnen unter Knoten → Laufwerke & SMART geprüft.")
                 }

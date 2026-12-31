@@ -25,13 +25,13 @@ import androidx.compose.ui.graphics.Color
     }
 }
 
-@Composable private fun RowScope.Usage(name:String, fraction:Double, subtitle:String) {
+@Composable private fun RowScope.Usage(name:String, fraction:Double, subtitle:String,limits:Limits) {
     val value=fraction.toFloat().coerceIn(0f,1f)
     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Muted(name)
         Text("%.0f %%".format(100*value),style=MaterialTheme.typography.headlineSmall)
         LinearProgressIndicator(progress={value},modifier=Modifier.fillMaxWidth(),
-            color=if(value>0.9f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)
+            color=healthColor(limits.level(fraction)))
         Muted(subtitle)
     }
 }
@@ -70,8 +70,8 @@ import androidx.compose.ui.graphics.Color
                     0 -> {
                         Panel {
                             Row(horizontalArrangement=Arrangement.spacedBy(20.dp)) {
-                                Usage("CPU",r.optDouble("cpu",0.0),"${r.optInt("maxcpu")} vCPU")
-                                Usage("Arbeitsspeicher",r.optDouble("mem",0.0)/r.optLong("maxmem").coerceAtLeast(1),"$memory MiB")
+                                Usage("CPU",r.optDouble("cpu",0.0),"${r.optInt("maxcpu")} vCPU",d.thresholds.get(r.str("id"),Metric.CPU))
+                                Usage("Arbeitsspeicher",r.optDouble("mem",0.0)/r.optLong("maxmem").coerceAtLeast(1),"$memory MiB",d.thresholds.get(r.str("id"),Metric.RAM))
                             }
                             Button({if(vm) d.vnc(r) else d.open(r)},Modifier.fillMaxWidth(),enabled=running) {
                                 Text(if(vm) "Grafische Konsole" else "Shell öffnen")
@@ -79,7 +79,7 @@ import androidx.compose.ui.graphics.Color
                             if(vm && running) TextButton({d.open(r)},Modifier.fillMaxWidth()) {Text("Serielle Konsole")}
                         }
                         Panel {
-
+                            if(!template) ThresholdLink(d,r)
                             if(!template) Power(d,r,select)
                             OptionRow("Migrieren","Von ${r.node} auf einen anderen Node") {choose("$b/migrate")}
                             OptionRow("Klonen","Vollständige Kopie erstellen") {choose("$b/clone")}

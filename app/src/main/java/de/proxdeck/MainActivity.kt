@@ -187,6 +187,7 @@ class MainActivity: ComponentActivity() {
         Browser(d,web)
         return
     }
+    d.limitPage?.let { ThresholdScreen(d,it); return }
     val health=d.health
     var stale by remember(health.sampled) { mutableStateOf(health.stale(SystemClock.elapsedRealtime())) }
     LaunchedEffect(health.sampled) {
@@ -281,6 +282,7 @@ fun JSONObject.title() = when {
         Heading("Einstellungen")
         Muted("ProxDeck ${BuildConfig.VERSION_NAME}")
     }
+    Panel { ThresholdLink(d) }
     Panel {
         Heading("Terminal")
         FontSetting(d)

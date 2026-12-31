@@ -57,6 +57,8 @@ class Deck(val app: Application): AndroidViewModel(app) {
     fun remove(p: Profile) {
         profiles = profiles - p
         val server = origin(p.address)
+        if(profiles.none {origin(it.address)==server && it.user==p.user})
+            profilesLimits=profilesLimits-profileScope(server.toString(),p.user)
         if (profiles.none { origin(it.address) == server }) pins = pins - server.toString()
         save()
     }
@@ -95,6 +97,16 @@ class Deck(val app: Application): AndroidViewModel(app) {
     var web by mutableStateOf<Web?>(null)
     var message by mutableStateOf("")
     var tasksRestricted by mutableStateOf(false)
+    private var profilesLimits by mutableStateOf(emptyMap<String,Thresholds>())
+    private fun scope()=checkNotNull(api).let {profileScope(it.host.toString(),it.user)}
+    internal val thresholds:Thresholds get()=profilesLimits[scope()] ?: Thresholds()
+    internal var limitPage by mutableStateOf<LimitPage?>(null)
+    internal fun storeLimits(id:String,values:Map<Metric,Limits>) {
+        val updated=thresholds.updated(id,values)
+        val key=scope()
+        profilesLimits=if(updated.entries.isEmpty()) profilesLimits-key else profilesLimits+(key to updated)
+        save()
+    }
     private val tracker=HealthTracker()
     internal var health by mutableStateOf(Health())
     internal var healthOpen by mutableStateOf(false)
@@ -123,6 +135,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
                     json.optJSONObject("pins")?.let { stored ->
                         pins = stored.keys().asSequence().associateWith { stored.getString(it) }
                     }
+                    profilesLimits=decodeThresholds(json.optJSONObject("limits"))
                     theme = json.getString("theme")
                     lock = json.getBoolean("lock")
                     locked = lock
@@ -142,6 +155,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     fun save() {
         val json = JSONObject().put("pins",JSONObject(pins)).put("theme",theme).put("lock",lock)
             .put("profiles",JSONArray(profiles.map { JSONObject().put("address",it.address).put("user",it.user) }))
+            .put("limits",encodeThresholds(profilesLimits))
             .put("shellFontSp",shellSize).put("largeKeys",largeKeys)
             .put("keyOrder",JSONArray(keyOrder)).put("symbols",symbols).put("favorites",JSONArray(favorites)).put("snippets",JSONArray(snippets)).toString()
         viewModelScope.launch {
@@ -272,7 +286,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
             cluster = status.orEmpty()
             recent = optionalReport { client.request("/cluster/tasks").rows() }
         } finally {
-            if(api===client) health=tracker.sample(all,status,recent,started,timestamp)
+            if(api===client) health=tracker.sample(all,status,recent,started,timestamp,thresholds)
         }
         tasksRestricted = recent == null
         tasks = recent.orEmpty().sortedByDescending { it.optLong("starttime") }
@@ -375,6 +389,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
         tracker.reset()
         health = Health()
         healthOpen = false
+        limitPage = null
         resources = emptyList()
         history = emptyList()
         previousTraffic = null

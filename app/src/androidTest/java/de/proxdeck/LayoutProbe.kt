@@ -24,7 +24,7 @@ import kotlin.math.*
 
 // Android-test-only fixtures. Render the sample content into the debug app's
 // private cache. No system screenshots or network calls are needed.
-internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,picker:Boolean,out:Bundle,roadmap:Boolean=false,health:Boolean=false) {
+internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,picker:Boolean,out:Bundle,roadmap:Boolean=false,health:Boolean=false,limits:Boolean=false) {
     lateinit var model:Deck
     val current=mutableStateOf("")
     val cfg=JSONObject("""{"name":"atlas","cores":4,"memory":4096,"onboot":1,"scsi0":"local-lvm:vm-103-disk-0,size=32G","net0":"virtio,bridge=vmbr0,tag=10","digest":"fixture"}""")
@@ -92,7 +92,7 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
             }
         }
     }
-    val examples=if(health) listOf("alerts","health") else if(roadmap) listOf("history","hardware","backups","access","cluster-admin") else if(picker) listOf("picker","sessions","filtered") else
+    val examples=if(limits) listOf("systems","thresholds") else if(health) listOf("alerts","health") else if(roadmap) listOf("history","hardware","backups","access","cluster-admin") else if(picker) listOf("picker","sessions","filtered") else
         listOf("dashboard","inventory","hardware","guest","light","settings","shell")
     for(name in examples) {
         runOnMainSync {
@@ -121,6 +121,20 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
                 press("1 kritisch · 1 Warnung")
                 awaitLabel(activity,"Systemzustand")
                 awaitLabel(activity,"Speicher freigeben")
+            }
+        }
+        if(limits) {
+            if(name=="systems") {
+                press("Mehr")
+                press("Warnschwellen")
+                awaitLabel(activity,"pve1")
+            } else {
+                press("pve1")
+                awaitLabel(activity,"3 Messwerte in Folge")
+                editPercent(activity,0,"70")
+                editPercent(activity,1,"60")
+                awaitLabel(activity,"Kritisch muss")
+                editPercent(activity,1,"95")
             }
         }
         if(name=="access") press("Zugriffsverwaltung")
@@ -155,7 +169,19 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
         bitmap.recycle()
     }
     try {
-        if(health) {
+        if(limits) {
+            press("Speichern")
+            awaitLabel(activity,"Eigene Werte")
+            check(model.thresholds.get("node/pve1",Metric.CPU)==Limits(70,95))
+            check(model.thresholds.get("node/pve2",Metric.CPU)==Metric.CPU.defaults)
+            press("pve1")
+            press("Alle zurücksetzen")
+            press("Speichern")
+            awaitLabel(activity,"pve1")
+            check(model.thresholds.entries.isEmpty())
+            out.putString("Limits","Profile list, validation, per-node save and reset passed")
+        }
+        else if(health) {
             press("pve1 · Offline")
             waitForIdleSync()
             check(model.selected===rows[3] && !model.healthOpen)
@@ -262,4 +288,25 @@ private fun Instrumentation.testZoom(model:Deck,out:Bundle) {
     } finally {
         runOnMainSync { if(model.shellSize!=DEFAULT_SHELL_SIZE) model.resizeShell(DEFAULT_SHELL_SIZE) }
     }
+}
+
+
+private fun Instrumentation.editPercent(activity:MainActivity,index:Int,value:String) {
+    waitForIdleSync()
+    runOnMainSync {
+        val fields=mutableListOf<SemanticsNode>()
+        fun walk(node:SemanticsNode) {
+            if(node.config.getOrNull(SemanticsActions.SetText)!=null) fields.add(node)
+            node.children.forEach(::walk)
+        }
+        fun visit(v:View) {
+            if(v is RootForTest) walk(v.semanticsOwner.rootSemanticsNode)
+            else if(v is ViewGroup) for(i in 0 until v.childCount) visit(v.getChildAt(i))
+        }
+        visit(activity.window.decorView)
+        val edit=fields[index].config[SemanticsActions.SetText].action
+        check(edit?.invoke(androidx.compose.ui.text.AnnotatedString(value))==true)
+    }
+    waitForIdleSync()
+    SystemClock.sleep(350)
 }

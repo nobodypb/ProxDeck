@@ -120,12 +120,13 @@ import org.json.*
                 "storage" -> listOf("Storage" to "$b/status")
                 else -> listOf("Konfiguration" to "$b/config","Status" to "$b/status/current")
             }
+            ThresholdLink(d,r)
             Reports(d,reports)
             TextButton({reload++}) {Text("Aktualisieren")}
             if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
         }
         if (r.kind=="node") {
-            NodeStatus(api,r,reload)
+            NodeStatus(api,r,reload,d.thresholds.get(r.str("id"),Metric.WEAR))
             NetworkPanel(d,r)
             FirewallPanel(d,r)
         }
