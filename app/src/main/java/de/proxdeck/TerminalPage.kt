@@ -8,6 +8,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.ui.input.key.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -43,7 +45,22 @@ import org.connectbot.terminal.*
         // The native emulator draws cell backgrounds over the Compose canvas.
         LaunchedEffect(s,ink) { s.term.setDefaultColors(ink.toArgb(),paper.toArgb()) }
         val clipboard = d.app.getSystemService(ClipboardManager::class.java)
-        BoxWithConstraints(Modifier.fillMaxSize().background(paper)) {
+        fun minimize() {
+            showIme=false
+            keyboard?.hide()
+            d.shellOrigin=null
+            d.active=null
+        }
+        @Composable fun backButton() {
+            IconButton(::minimize) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack,"Zur Sitzungsliste",tint=Color(0xFFE0F3F4))
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxSize().background(paper).onPreviewKeyEvent {event->
+            if(event.key!=Key.Back) return@onPreviewKeyEvent false
+            if(event.type==KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) minimize()
+            true
+        }) {
             val short=maxHeight<260.dp
             val hideBar=full || (short && s.ready)
             val h=keyHeight(maxHeight.value,d.largeKeys)
@@ -51,6 +68,7 @@ import org.connectbot.terminal.*
             Column(Modifier.fillMaxSize()) {
                 if(!hideBar) Row(Modifier.fillMaxWidth().background(Color(0xFF0D2935)),
                     verticalAlignment=Alignment.CenterVertically) {
+                    backButton()
                     ExpandTerminal(false,fullscreen)
                     Box(Modifier.weight(1f)) {
                         TextButton({tabs=true},contentPadding=PaddingValues(horizontal=4.dp),modifier=Modifier.fillMaxWidth()) {
@@ -85,6 +103,7 @@ import org.connectbot.terminal.*
                             @Composable fun item(title:String,act:()->Unit) {
                                 DropdownMenuItem(text={Text(title,maxLines=2,overflow=TextOverflow.Ellipsis)},onClick={tools=false;act()})
                             }
+                            item("Sitzung minimieren",::minimize)
                             item("Auswahl umschalten") {selection?.toggleSelection()}
                             item("Kopieren") {
                                 selection?.copySelection()?.takeIf{it.isNotEmpty()}?.let {
@@ -119,7 +138,8 @@ import org.connectbot.terminal.*
                     if(visible) keyboard?.hide() else keyboard?.show()
                 }
             }
-            if(hideBar) Box(Modifier.align(Alignment.TopEnd)) {
+            if(hideBar) Row(Modifier.align(Alignment.TopEnd).background(paper.copy(alpha=.78f))) {
+                backButton()
                 ExpandTerminal(true) {
                     if(full) fullscreen()
                     if(short && visible) { showIme=false;keyboard?.hide() }

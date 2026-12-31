@@ -16,6 +16,7 @@ import org.connectbot.terminal.*
 
 // Isolated device probe. No credentials, network or real terminal session.
 class InputProbe : Instrumentation() {
+    private var shellMode=""
     private var tools=false
     private var limits=false
     private var health=false
@@ -25,6 +26,7 @@ class InputProbe : Instrumentation() {
     private var zoom=false
     override fun onCreate(arguments:Bundle?) {
         super.onCreate(arguments)
+        shellMode=arguments?.getString("shellReturn").orEmpty()
         tools=arguments?.getString("tools")=="true"
         limits=arguments?.getString("limits")=="true"
         health=arguments?.getString("health")=="true"
@@ -82,6 +84,7 @@ class InputProbe : Instrumentation() {
                     check(type and InputType.TYPE_MASK_VARIATION==variation)
                 }
             }
+            if(shellMode.isNotEmpty()) checkShellReturn(activity,shellMode=="live",out)
             if(gallery || picker || roadmap || health || limits || tools) renderExamples(activity,zoom,picker,out,roadmap,health,limits,tools)
             finish(Activity.RESULT_OK,out)
         } catch(e:Throwable) {

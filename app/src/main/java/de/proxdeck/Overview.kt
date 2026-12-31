@@ -219,6 +219,8 @@ internal fun inventoryRows(all:List<JSONObject>,type:String,query:String)=all.fi
 }
 
 @Composable fun Inventory(d:Deck) {
+    var space by remember {mutableStateOf(false)}
+    if(space) { GuestSpace(d){space=false}; return }
     var create by remember { mutableStateOf(false) }
     if(create) CreateWizard(d) {create=false}
     val query=d.inventoryQuery
@@ -257,7 +259,10 @@ internal fun inventoryRows(all:List<JSONObject>,type:String,query:String)=all.fi
                         }
                     }
                 }
-                if(list.any {it.guest}) TextButton({batch=true}) {Text("Sammelaktion · Gäste auswählen")}
+                if(d.resources.any {it.guest}) Strip {
+                    TextButton({space=true}) {Text("Speicherplatz · alle Gäste")}
+                    if(list.any {it.guest}) TextButton({batch=true}) {Text("Sammelaktion")}
+                }
                 if(type=="guests") FilterChip(true,{filter("",query)},{Text("Nur Gäste")},trailingIcon={Icon(Icons.Default.Close,"Filter aufheben")})
                 if(list.isEmpty()) Muted("Keine passenden Ressourcen")
             }

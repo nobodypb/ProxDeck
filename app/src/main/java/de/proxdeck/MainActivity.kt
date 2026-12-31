@@ -213,7 +213,7 @@ class MainActivity: ComponentActivity() {
     var full by remember(inShell) { mutableStateOf(false) }
     BackHandler(r != null || d.page != 0) {
         when {
-            full -> full=false
+            inShell -> { d.active=null; d.shellOrigin=null }
             r != null -> d.selected=null
             choosing -> choosing=false
             d.page==2 && d.shellOrigin!=null -> {
@@ -222,7 +222,6 @@ class MainActivity: ComponentActivity() {
                 d.page=page
                 d.selected=d.resources.firstOrNull { it.str("id")==guest.str("id") }
             }
-            inShell -> d.active=null
             else -> d.page=0
         }
     }

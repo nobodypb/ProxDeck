@@ -332,3 +332,62 @@ private fun Instrumentation.editPercent(activity:MainActivity,index:Int,value:St
     waitForIdleSync()
     SystemClock.sleep(350)
 }
+
+// The optional live mode uses a short-lived ticket and a pinned emulator port
+// supplied in the debug application's private cache. No secret goes into an APK.
+internal fun Instrumentation.checkShellReturn(activity:MainActivity,live:Boolean,out:Bundle) {
+    val model=ViewModelProvider(activity)[Deck::class.java]
+    val api=if(live) {
+        val temp=File(targetContext.cacheDir,"test-connection")
+        val params=try {JSONObject(temp.readText())} finally {temp.delete()}
+        val host=origin(params.getString("origin"))
+        val pin=params.getString("pin")
+        val client=Api(host,params.getString("user"),pinnedClient(host,pin)
+            .dns(object:Dns { override fun lookup(hostname:String)=listOf(java.net.InetAddress.getByName("127.0.0.1")) }).proxy(java.net.Proxy.NO_PROXY),pin)
+        kotlinx.coroutines.runBlocking {client.login(params.getString("ticket"))}
+        client
+    } else Api(origin("demo.invalid"),"sample@pve")
+    val rows=if(live)kotlinx.coroutines.runBlocking {api.request("/cluster/resources").rows()}
+        else listOf(JSONObject("""{"id":"node/demo","node":"demo","type":"node","status":"online"}"""))
+    val node=rows.first {it.kind=="node" && it.node==api.host.host.substringBefore('.')}
+    lateinit var shell:Shell
+    try {
+        runOnMainSync {
+            check(model.initialized && model.api==null)
+            model.api=api
+            model.resources=rows
+            model.page=2
+            if(live) model.open(node) else {
+                model.active=Shell(node,api).also {it.ready=true;it.state="Verbunden";model.shells.add(it)}
+            }
+            shell=checkNotNull(model.active)
+            activity.setContent {MaterialTheme(colorScheme=deckColors("Dunkel")) {Surface(Modifier.fillMaxSize()) {ApplicationView(model)}}}
+        }
+        val end=SystemClock.elapsedRealtime()+90000
+        while(!shell.ready && SystemClock.elapsedRealtime()<end && shell.state=="Verbinde …") SystemClock.sleep(300)
+        check(shell.ready) {"Shell not ready"}
+        waitForIdleSync()
+        SystemClock.sleep(1200)
+        fun resume() {
+            awaitLabel(activity,"Sitzungen")
+            check(model.active==null && model.shells.single()===shell && shell.ready)
+            press(node.node)
+            waitForIdleSync()
+            check(model.active===shell && shell.ready)
+        }
+        press("Zur Sitzungsliste")
+        resume()
+        press("Werkzeuge")
+        press("Sitzung minimieren")
+        resume()
+        repeat(2) {
+            if(model.active===shell) {
+                sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                waitForIdleSync()
+                SystemClock.sleep(600)
+            }
+        }
+        resume()
+        out.putString("ShellReturn","Arrow, menu, Android back and resume passed. Live="+live)
+    } finally {runOnMainSync {model.logout()}}
+}

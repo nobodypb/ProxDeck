@@ -96,7 +96,7 @@ internal class HealthTracker {
                         if(disk!=null) thresholds.get(id,Metric.DISK).level(disk)?.let { severity ->
                             val label=if(node)"Systemdisk" else if(storage)"Storage" else "Root-Disk"
                             report(severity,
-                                "$label ${percent(disk)}","Belegung prüfen und Speicher freigeben.")
+                                "$label ${percent(disk)}","${sizeText(r.optDouble("maxdisk")-r.optDouble("disk"))} frei. Belegung prüfen und Speicher freigeben.")
                         }
                     }
                     if(storage) continue
@@ -144,6 +144,11 @@ internal class HealthTracker {
     }
 }
 
+// PVE Diskmanage reports remaining endurance. Proxmox's disk grid subtracts
+// this field from 100. NVMe Percentage Used may exceed the rated lifetime.
+internal fun ssdWear(disk:JSONObject):Double? =
+    disk.optDouble("wearout").takeIf {it.isFinite() && it in -155.0..100.0}?.let {100.0-it}
+
 internal fun diskFindings(disk:JSONObject,limits:Limits=Metric.WEAR.defaults):List<Finding> = buildList {
     val status=disk.str("health").uppercase()
     when {
@@ -152,7 +157,7 @@ internal fun diskFindings(disk:JSONObject,limits:Limits=Metric.WEAR.defaults):Li
         status in listOf("","UNKNOWN","N/A") -> add(Finding(Severity.UNKNOWN,"SMART unbekannt","Kein Gesundheitswert verfügbar."))
         status !in listOf("PASSED","OK","HEALTHY") -> add(Finding(Severity.WARNING,"SMART · $status","Laufwerksdaten prüfen."))
     }
-    val wear=disk.optDouble("wearout")
+    val wear=ssdWear(disk) ?: return@buildList
     limits.level(wear/100)?.let { level -> add(Finding(level,
         "SSD-Verschleiß ${percent(wear/100)}","Ersatz einplanen und Backup prüfen.")) }
 }

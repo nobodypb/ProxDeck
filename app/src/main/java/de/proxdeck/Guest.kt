@@ -79,6 +79,7 @@ import androidx.compose.ui.graphics.Color
                             if(vm && running) TextButton({d.open(r)},Modifier.fillMaxWidth()) {Text("Serielle Konsole")}
                         }
                         Panel {
+                            if(!template) SingleGuestSpace(d,r)
                             if(!template) Power(d,r,select)
                             if(running) {
                                 HorizontalDivider()

@@ -114,7 +114,7 @@ import java.text.DateFormat
                 Panel {
                     Heading("Was wird geprüft?")
                     Muted("Quorum, Knoten, Gaststatus, HA-Fehler und Storage. Ausgeschaltete Gäste und deaktivierte Speicher sind zulässig.")
-                    Muted("Grenzwerte je System unter Warnschwellen. CPU und RAM werden nach drei Messwerten in Folge gemeldet. Bei VMs ist die Belegung im Gast nicht sichtbar.")
+                    Muted("Grenzwerte je System unter Warnschwellen. CPU und RAM werden nach drei Messwerten in Folge gemeldet. VM-Dateisysteme werden separat über den Gastagenten geprüft, LXC-Root-Disks über Proxmox.")
                     Muted("Nur sichtbare, zuletzt gemeldete Tasks der letzten 24 Stunden. Ein fehlgeschlagener Task bleibt auch nach einem erfolgreichen neuen Versuch in der Liste.")
                     Muted("SMART und SSD-Verschleiß werden beim Öffnen unter Knoten → Laufwerke & SMART geprüft.")
                 }

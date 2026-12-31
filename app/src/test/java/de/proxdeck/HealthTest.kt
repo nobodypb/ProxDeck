@@ -89,11 +89,24 @@ class HealthTest {
         assertTrue(h.findings.first().log!!.startsWith("/nodes/one/tasks/"))
     }
 
+    @Test fun pveReportsRemainingEndurance() {
+        fun disk(v:Any)=JSONObject().put("health","PASSED").put("wearout",v)
+        assertEquals(2.0,ssdWear(disk("98")))
+        assertEquals(0.0,ssdWear(disk(100)))
+        assertTrue(diskFindings(disk(98)).isEmpty())
+        assertEquals(Severity.CRITICAL,diskFindings(disk(0)).single().level)
+        assertEquals(101.0,ssdWear(disk(-1)))
+        assertEquals(4.5,ssdWear(disk(95.5)))
+        assertNull(ssdWear(disk("N/A")))
+        assertNull(ssdWear(disk(101)))
+        assertNull(ssdWear(JSONObject()))
+    }
+
     @Test fun smartAndWear() {
         val disk=JSONObject().put("health","PASSED").put("wearout","N/A")
         assertTrue(diskFindings(disk).isEmpty())
-        assertEquals(Severity.WARNING,diskFindings(disk.put("wearout",80)).single().level)
-        assertEquals(Severity.CRITICAL,diskFindings(disk.put("wearout",95)).single().level)
+        assertEquals(Severity.WARNING,diskFindings(disk.put("wearout",20)).single().level)
+        assertEquals(Severity.CRITICAL,diskFindings(disk.put("wearout",5)).single().level)
         assertEquals(Severity.CRITICAL,diskFindings(disk.put("health","FAILED")).first().level)
     }
 }

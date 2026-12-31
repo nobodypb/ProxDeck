@@ -69,7 +69,7 @@ class ThresholdTest {
         val p=Thresholds().updated("node/a",mapOf(Metric.DISK to Limits(50,60)))
         assertEquals(Severity.CRITICAL,read(0,p).single().level)
         assertTrue(read(1,Thresholds()).isEmpty())
-        val drive=JSONObject().put("health","PASSED").put("wearout",55)
+        val drive=JSONObject().put("health","PASSED").put("wearout",45)
         assertEquals(Severity.WARNING,diskFindings(drive,Limits(55,80)).single().level)
         assertTrue(diskFindings(drive,Limits(null,null)).isEmpty())
         drive.put("health","FAILED")
@@ -78,7 +78,7 @@ class ThresholdTest {
 
     @Test fun onlySupportedMetrics() {
         assertEquals(listOf(Metric.DISK),metricsFor("storage"))
-        assertEquals(listOf(Metric.CPU,Metric.RAM),metricsFor("qemu"))
+        assertEquals(listOf(Metric.CPU,Metric.RAM,Metric.DISK),metricsFor("qemu"))
         assertEquals(listOf(Metric.CPU,Metric.RAM,Metric.DISK),metricsFor("lxc"))
         assertEquals(Metric.entries,metricsFor("node"))
     }

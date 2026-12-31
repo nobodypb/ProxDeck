@@ -100,13 +100,14 @@ internal data class LimitPage(val target:JSONObject?=null,val editing:Boolean=fa
                             Column(Modifier.weight(1f)) {
                                 Heading(when {
                                     m!=Metric.DISK -> m.label
+                                    r?.kind=="qemu" -> "Dateisysteme"
                                     r?.kind=="lxc" -> "Root-Disk"
                                     r?.kind=="node" -> "Systemdisk"
                                     else -> m.label
                                 })
                                 Muted(when(m) {
                                     Metric.CPU,Metric.RAM -> "3 Messwerte in Folge"
-                                    Metric.DISK -> "Bei jeder Abfrage"
+                                    Metric.DISK -> if(r?.kind=="qemu")"Pro Dateisystem über den Gastagenten" else "Bei jeder Abfrage"
                                     Metric.WEAR -> "Beim Öffnen der Laufwerke"
                                 })
                             }

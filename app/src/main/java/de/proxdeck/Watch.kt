@@ -26,6 +26,14 @@ internal fun decrypted(s:String):String {
 internal fun Context.watchPrefs()=getSharedPreferences("health_job",0)
 internal fun Context.watchConfig(key:String="auth")=runCatching {watchPrefs().getString(key,null)?.let { JSONObject(decrypted(it)) }}.getOrNull()
 private const val WATCH=1812
+internal fun Context.clearLegacyReadings() {
+    val prefs=watchPrefs()
+    if(prefs.getInt("measurements",0)<181) {
+        prefs.edit().remove("result").remove("sent").putInt("measurements",181).apply()
+        getSystemService(NotificationManager::class.java).cancel(WATCH)
+        updateWidget()
+    }
+}
 internal fun Context.stopWatch(host:String?=null) {
     if(host!=null && watchConfig()?.let {it.str("url")==host || it.str("primary")==host}!=true) return
     watchPrefs().edit().clear().apply()
@@ -74,6 +82,9 @@ private suspend fun scan(api:Api,o:JSONObject):Health {
         health=tracker.sample(resources,cluster,tasks,SystemClock.elapsedRealtime(),System.currentTimeMillis(),thresholds)
     }
     val extra=checkBackups(api,resources,o).toMutableList()
+    val targets=spaceTargets(resources,thresholds)
+    val measurements=checkSpaces(api,targets)
+    for(r in targets)extra+=spaceFindings(r,measurements.getValue(r.base),thresholds)
     if(o.optBoolean("smart")) for(node in resources.filter { it.kind=="node" && it.str("status")=="online" }) {
         try {
             for(disk in api.request(node.base+"/disks/list").rows()) extra+=diskFindings(disk,thresholds.get(node.str("id"),Metric.WEAR)).map {
@@ -86,6 +97,7 @@ private suspend fun scan(api:Api,o:JSONObject):Health {
 }
 
 private fun Context.storeResult(health:Health) {
+    clearLegacyReadings()
     val findings=health.findings
     val summary=health.summary.ifBlank {"Keine Auffälligkeiten"}
     watchPrefs().edit().putString("result",encrypted(JSONObject().put("summary",summary)

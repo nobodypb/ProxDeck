@@ -192,7 +192,8 @@ internal fun pointIndex(times:List<Long>,fraction:Float):Int {
     Panel {
         var show by remember {mutableStateOf(false)}
         OptionRow("Laufwerke & SMART",if(show)"Einklappen" else "Gesundheit, Modell und SSD-Verschleiß") {show=!show}
-        if(show) Fetch(b to revision,{api.request("$b/disks/list").rows()}) { disks ->
+        if(show) Fetch(b to revision,{diskList(api,b)}) { (disks,partial) ->
+            if(partial)WarningLine("SMART-Abfrage abgelaufen. Zeige Laufwerke ohne Gesundheitsmessung.")
             if(disks.isEmpty()) Muted("Keine sichtbaren Laufwerke")
             disks.forEach { disk ->
                 val path=disk.str("devpath")
@@ -201,7 +202,7 @@ internal fun pointIndex(times:List<Long>,fraction:Float):Int {
                 OptionRow(path+" · "+disk.str("health"),disk.str("model")+" · "+sizeText(disk.optDouble("size"))) {smart=!smart}
                 diskFindings(disk,wear).forEach { HealthRow(it) }
                 Fact("Seriennummer",disk.str("serial"))
-                disk.optDouble("wearout").takeIf {it.isFinite() && it>=0}?.let {Fact("Verschleiß","%.0f %%".format(it))}
+                ssdWear(disk)?.let {Fact("SSD-Verschleiß",java.text.NumberFormat.getPercentInstance().apply {maximumFractionDigits=2}.format(it/100.0))}
                 if(smart) Fetch(path to revision,{api.request("$b/disks/smart",fields=mapOf("disk" to path)) as JSONObject}) {data->
                     Fact("SMART",data.str("health"))
                     (sensorTemperature(data) ?: sensorTemperature(disk))?.let {Fact("Temperatur","%.1f °C".format(it))}
@@ -211,5 +212,14 @@ internal fun pointIndex(times:List<Long>,fraction:Float):Int {
                 }
             }
         }
+    }
+}
+
+internal suspend fun diskList(api:Api,base:String):Pair<List<JSONObject>,Boolean> {
+    val path="$base/disks/list"
+    return try {api.request(path).rows() to false}
+    catch(e:ApiError) {
+        if(e.code !in listOf(504,596))throw e
+        api.request(path,fields=mapOf("skipsmart" to "1")).rows() to true
     }
 }

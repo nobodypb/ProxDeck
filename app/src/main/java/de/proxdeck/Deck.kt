@@ -137,10 +137,14 @@ class Deck(val app: Application): AndroidViewModel(app) {
     val shells = mutableStateListOf<Shell>()
     var active by mutableStateOf<Shell?>(null)
     private var polling: Job? = null
+    private var volumeJob:Job?=null
+    private var lastSpaceCheck=0L
+    private var spaceData=emptyMap<String,SpaceResult>()
     private var operation: Job? = null
     private val pref = stringPreferencesKey("prefs")
     var initialized by mutableStateOf(false)
     init {
+        app.clearLegacyReadings()
         Diagnostics.init(app.noBackupFilesDir,android.os.Build.VERSION.SDK_INT,BuildConfig.VERSION_NAME)
         runCatching { network.registerDefaultNetworkCallback(networkEvents) }
             .onFailure { Diagnostics.event("NETWORK unavailable") }
@@ -299,6 +303,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
                                 if(shells.isEmpty() && web==null && !busy && other in routeFor(profile)) {
                                     val old=connection
                                     peer.stale=true
+                                    volumeJob?.cancel();lastSpaceCheck=0L
                                     connection=peer
                                     api=peer
                                     old.close()
@@ -343,7 +348,26 @@ class Deck(val app: Application): AndroidViewModel(app) {
             cluster = status.orEmpty()
             recent = optionalReport { client.request("/cluster/tasks").rows() }
         } finally {
-            if(api===client) health=tracker.sample(all,status,recent,started,timestamp,thresholds)
+            if(api===client) {
+                val basic=tracker.sample(all,status,recent,started,timestamp,thresholds)
+                val targets=spaceTargets(all,thresholds)
+                val ids=targets.map {it.base}.toSet()
+                spaceData=spaceData.filterKeys {it in ids}
+                val extra=targets.flatMap {r->
+                    spaceData[r.base]?.let {spaceFindings(r,it,thresholds)}.orEmpty()
+                }
+                health=basic.copy(findings=(basic.findings+extra).sortedBy {it.level})
+                if(targets.isNotEmpty() && volumeJob?.isActive!=true &&
+                    (lastSpaceCheck==0L || started-lastSpaceCheck>=60000L)) {
+                    volumeJob=viewModelScope.launch {
+                        val data=checkSpaces(client,targets)
+                        if(api===client) {
+                            spaceData=data
+                            lastSpaceCheck=android.os.SystemClock.elapsedRealtime()
+                        }
+                    }
+                }
+            }
         }
         tasksRestricted = recent == null
         tasks = recent.orEmpty().sortedByDescending { it.optLong("starttime") }
@@ -442,6 +466,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
         watchers.toList().forEach { it.cancel() }
         if (api!=null) Diagnostics.event("SESSION closed")
         polling?.cancel()
+        volumeJob?.cancel();lastSpaceCheck=0L;spaceData=emptyMap()
         operation?.cancel()
         shells.toList().forEach { close(it) }
         api?.close()

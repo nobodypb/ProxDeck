@@ -103,24 +103,30 @@ internal fun scrubCommand(name:String):String {
                 }
             }}
         } else {
-            Fetch("ceph" to version,{api.request("/cluster/ceph/status") as JSONObject}) {s->
+            Fetch("ceph" to version,{
+                try {api.request("/cluster/ceph/status") as JSONObject}
+                catch(e:ApiError) {
+                    if(e.code==500 && e.message.orEmpty().contains("binary not installed"))error("Ceph ist auf diesem Server nicht installiert.")
+                    throw e
+                }
+            }) {s->
                 val status=s.optJSONObject("health")
                 val label=status?.str("status").orEmpty()
                 if(label=="HEALTH_OK") StatusLabel(label) else WarningLine(label.ifBlank {"Ceph-Zustand unbekannt"})
                 status?.optJSONObject("checks")?.let {checks->for(k in checks.keys())Fact(k,checks.optJSONObject(k)?.optJSONObject("summary")?.str("message") ?: k)}
                 Fact("Monitore",s.str("quorum_names"))
                 Fact("PGs",s.optJSONObject("pgmap")?.str("num_pgs").orEmpty())
-            }
-            Fetch("pools" to version,{api.request("$b/ceph/pool").rows()}) {pools->
-                for(pool in pools) Fact(pool.str("pool_name"),sizeText(pool.optDouble("bytes_used"))+" · PG "+pool.str("pg_num"))
-            }
-            Reports(d,listOf("OSD-Baum" to "$b/ceph/osd"))
-            var id by remember {mutableStateOf("")}
-            Field("OSD-ID für Scrub",id){id=it}
-            if(id.toIntOrNull() in 0..999999) Strip {
-                for(deep in listOf(false,true)) {
-                    val label=if(deep)"Deep Scrub" else "Scrub"
-                    OutlinedButton({ action=Action(label,"$b/ceph/osd/${id.toInt()}/scrub",fixed=mapOf("deep" to if(deep)"1" else "0"),target="OSD $id · Erhöhte I/O-Last möglich.") }){Text(label)}
+                Fetch("pools" to version,{api.request("$b/ceph/pool").rows()}) {pools->
+                    for(pool in pools) Fact(pool.str("pool_name"),sizeText(pool.optDouble("bytes_used"))+" · PG "+pool.str("pg_num"))
+                }
+                Reports(d,listOf("OSD-Baum" to "$b/ceph/osd"))
+                var id by remember {mutableStateOf("")}
+                Field("OSD-ID für Scrub",id){id=it}
+                if(id.toIntOrNull() in 0..999999) Strip {
+                    for(deep in listOf(false,true)) {
+                        val label=if(deep)"Deep Scrub" else "Scrub"
+                        OutlinedButton({ action=Action(label,"$b/ceph/osd/${id.toInt()}/scrub",fixed=mapOf("deep" to if(deep)"1" else "0"),target="OSD $id · Erhöhte I/O-Last möglich.") }){Text(label)}
+                    }
                 }
             }
         }

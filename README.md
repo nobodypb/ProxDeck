@@ -1,6 +1,14 @@
 # ProxDeck für Android
 
-Lokaler Android-Client für Proxmox VE. Version 1.8.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+Lokaler Android-Client für Proxmox VE. Version 1.8.1, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+
+## Änderungen in 1.8.1
+
+- **Shell**. Der Pfeil führt direkt zur Sitzungsliste. Er bleibt auch im Vollbild sichtbar. Unter den drei Punkten gibt es zusätzlich **Sitzung minimieren**. Die Android-Zurück-Taste wechselt aus dem Terminal zur Sitzungsliste, sobald die Tastatur die Geste an die App weitergibt. Die Netzwerkverbindung bleibt geöffnet. Erneutes Antippen nimmt die Sitzung wieder auf. Abmelden, Verbindungsabbruch und das Beenden des Prozesses können die Sitzung weiterhin beenden.
+- **SSD-Verschleiß**. Version 1.8.0 interpretierte das PVE-Feld `wearout` als verbrauchten Anteil. Der installierte Proxmox-Code berechnet bei NVMe und SAS den Restwert aus der prozentualen Abnutzung. Auf dem Testcluster zeigte der Renderer der Originaloberfläche `100 - wearout`. ProxDeck verwendet diese Rechnung nun für Anzeige, Meldungen und die Hintergrundprüfung. 98 ergibt 2 % Verschleiß. Unbekannte Werte werden nicht als null interpretiert. Beim ersten Start nach dem Update wird der alte Prüfbericht verworfen. Die eingestellten Schwellen bleiben erhalten.
+- **Inventar → Speicherplatz · alle Gäste**. Ein eigener Bildschirm zeigt belegten, freien und gesamten Platz mit Suche und Sortierung nach höchster Belegung. Ein Gast lässt sich auch in seiner Übersicht einzeln abfragen. Die Angaben beziehen sich bei LXC auf das Root-Dateisystem und bei VMs auf vom QEMU-Gastagenten gemeldete Dateisysteme. Frei ist die rechnerische Differenz zwischen Gesamtgröße und Belegung, einschließlich reservierter Blöcke. Die App summiert Mounts nicht doppelt zu einer Gastkapazität. Ausgeschaltete Gäste haben keine aktuelle Messung.
+- **Warnungen**. Im Profil oder pro Gast die Speichergrenzen setzen. Standardmäßig gibt es ab 85 % eine Warnung und ab 95 % eine kritische Meldung. Die VM-Grenzen gelten für jedes gemeldete Dateisystem. Bei laufenden VMs erscheinen fehlende Messungen als ungeklärt. Beide Stufen eines Gasts leeren, um die Prüfung abzuschalten. Die angemeldete Sitzung prüft VM-Dateisysteme separat etwa eine Minute nach dem letzten abgeschlossenen Durchlauf. Die optionale Hintergrundprüfung wertet sie auch mit dem eingerichteten Lesetoken aus. Dieser braucht die für die jeweiligen Endpunkte nötigen Rechte.
+- **Laufwerke und Ceph**. Bei einem SMART-Timeout versucht die App eine Laufwerksliste ohne SMART zu laden. Wenn Proxmox fehlende Ceph-Programme meldet, erklärt die Ansicht die Ursache und bietet keine OSD-Aktionen an.
 
 ## Änderungen von 1.2.0 bis 1.8.0
 

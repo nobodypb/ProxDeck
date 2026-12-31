@@ -23,8 +23,7 @@ internal enum class Metric(val label:String,val defaults:Limits) {
 
 internal fun metricsFor(kind:String)=when(kind) {
     "node","" -> Metric.entries.toList()
-    "qemu" -> listOf(Metric.CPU,Metric.RAM)
-    "lxc" -> listOf(Metric.CPU,Metric.RAM,Metric.DISK)
+    "qemu","lxc" -> listOf(Metric.CPU,Metric.RAM,Metric.DISK)
     "storage" -> listOf(Metric.DISK)
     else -> emptyList()
 }
