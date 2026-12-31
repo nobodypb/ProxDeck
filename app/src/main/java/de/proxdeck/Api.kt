@@ -142,7 +142,11 @@ class Api @JvmOverloads constructor(val host: HttpUrl, val user: String, builder
     fun close() {
         token=null
         auth = null
-        client.dispatcher.cancelAll()
-        client.connectionPool.evictAll()
+        // Conscrypt can write a TLS close_notify even on an idle socket.
+        // Cleanup must outlive the UI scope that initiated logout.
+        Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable {
+            client.dispatcher.cancelAll()
+            client.connectionPool.evictAll()
+        })
     }
 }
