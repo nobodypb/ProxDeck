@@ -49,6 +49,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     var review by mutableStateOf<ReviewCertificate?>(null)
     fun pin(address: String) = runCatching { pins[origin(address).toString()] }.getOrNull()
     fun forget(address: String) {
+        realms=null
         pins = pins - origin(address).toString()
         review = null
         save()
@@ -164,7 +165,29 @@ class Deck(val app: Application): AndroidViewModel(app) {
             finally { busy = false }
         }
     }
-    fun login(profile: Profile, password: String, otp: String, accepted: ReviewCertificate? = null) = runAction {
+    var realms by mutableStateOf<Pair<String,List<JSONObject>>?>(null)
+    var checkingRealms by mutableStateOf(false)
+    fun discover(address:String,accepted:ReviewCertificate?=null)=runAction {
+        val server=origin(address)
+        val saved=pins[server.toString()]
+        check(accepted==null || (accepted===review && accepted.server==server && saved==null && accepted.previous==null))
+        checkingRealms=true
+        review=null
+        realms=null
+        val fingerprint=saved ?: accepted?.leaf?.sha256()
+        val client=Api(server,"",fingerprint=fingerprint)
+        try {
+            val result=client.request("/access/domains").rows()
+            pins=pins+(server.toString() to checkNotNull(fingerprint))
+            save()
+            realms=server.toString() to result
+        } catch(e:Exception) {
+            val cert=e.review() ?: throw e
+            review=ReviewCertificate(server,cert.leaf,saved)
+        } finally {client.close()}
+    }
+    fun login(profile: Profile, password: String, otp: String, accepted: ReviewCertificate? = null,method:String="totp") = runAction {
+        checkingRealms=false
         val server = origin(profile.address)
         val saved = pins[server.toString()]
         check(accepted == null || (accepted === review && accepted.server == server && saved == null && accepted.previous == null))
@@ -172,7 +195,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
         val fingerprint = saved ?: accepted?.leaf?.sha256()
         val connection = Api(server,profile.user,fingerprint=fingerprint)
         try {
-            connection.login(password,otp)
+            connection.loginWithFactor(password,otp,method)
         } catch (e: Exception) {
             connection.close()
             val certificate = e.review()

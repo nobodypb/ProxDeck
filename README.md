@@ -1,6 +1,10 @@
 # ProxDeck für Android
 
-Lokaler Android-Client für Proxmox VE. Version 0.8.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+Lokaler Android-Client für Proxmox VE. Version 0.9.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+
+## Änderungen in 0.9.0
+
+- Realms nach Zertifikatsprüfung abrufen. Zusätzlich zu TOTP sind Recovery-Codes und Yubico OTP auswählbar. Unter Mehr lassen sich Benutzer, Gruppen, Rollen und API-Token verwalten. Neue Token werden mit separaten Berechtigungen angelegt. Den geheimen Wert direkt sichern.
 
 ## Änderungen in 0.8.0
 

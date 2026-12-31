@@ -51,13 +51,13 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
         }.build()
     }
 
-    suspend fun login(password: String, otp: String = "") {
+    suspend fun login(password: String, otp: String = "") = loginWithFactor(password,otp,"totp")
+    suspend fun loginWithFactor(password:String,otp:String,method:String) {
         val fields = mapOf("username" to user, "password" to password)
         var data = request("/access/ticket","POST",fields) as JSONObject
         if (data.getString("ticket").startsWith("PVE:!tfa!")) {
-            require(otp.matches(Regex("[0-9]{6,8}"))) { "Aktuellen TOTP-Code eingeben." }
             data = request("/access/ticket","POST",fields + mapOf(
-                "password" to "totp:$otp", "tfa-challenge" to data.getString("ticket"))) as JSONObject
+                "password" to secondFactor(method,otp), "tfa-challenge" to data.getString("ticket"))) as JSONObject
         }
         val ticket = data.getString("ticket")
         require(ticket.startsWith("PVE:") && !ticket.startsWith("PVE:!tfa!")) { "Anmeldung unvollständig" }

@@ -93,6 +93,7 @@ class MainActivity: ComponentActivity() {
     var user by remember { mutableStateOf(d.profiles.firstOrNull()?.user ?: "root@pam") }
     var password by remember { mutableStateOf("") }
     var otp by remember { mutableStateOf("") }
+    var method by remember(address,user) {mutableStateOf("totp")}
     var reset by remember { mutableStateOf(false) }
     val profile = Profile(address.trim(),user.trim())
     val pin = d.pin(address)
@@ -117,9 +118,9 @@ class MainActivity: ComponentActivity() {
             },
             confirmButton={
                 if (!changed) TextButton({
-                    d.login(profile,password,otp.trim(),cert)
-                },enabled=!d.busy && password.isNotEmpty() && runCatching {origin(address)==cert.server}.getOrDefault(false)) {
-                    Text("Geprüft und verbinden")
+                    if(d.checkingRealms) d.discover(address,cert) else d.login(profile,password,otp.trim(),cert,method)
+                },enabled=!d.busy && (d.checkingRealms || password.isNotEmpty()) && runCatching {origin(address)==cert.server}.getOrDefault(false)) {
+                    Text(if(d.checkingRealms)"Geprüft und Realms laden" else "Geprüft und verbinden")
                 }
             },
             dismissButton={TextButton({d.review=null}) {Text("Abbrechen")}})
@@ -150,9 +151,22 @@ class MainActivity: ComponentActivity() {
             Heading("Anmeldung")
             Field("Hostname oder IP · Port 8006",address) { address=it; password=""; otp="" }
             Field("Benutzer@Realm",user) { user=it; password=""; otp="" }
+            val discovered=d.realms?.takeIf {it.first==runCatching {origin(address).toString()}.getOrNull()}?.second
+            Strip {
+                val choices=discovered?.filter {it.kind!="openid"}?.map {it.str("realm")} ?: listOf("pam","pve")
+                choices.forEach {realm->
+                    FilterChip(user.substringAfterLast('@',"")==realm,{
+                        user=user.substringBeforeLast('@')+"@"+realm; password="";otp=""
+                    },{Text(realm)})
+                }
+                TextButton({d.discover(address)},enabled=!d.busy && address.isNotBlank()) {Text("Realms laden")}
+            }
+            if(discovered?.any {it.kind=="openid"}==true) Muted("OpenID erfordert eine Anmeldung im Browser.")
             Field("Passwort",password,true) { password=it }
-            SecretField("TOTP · optional",otp,true) { otp=it }
-            Button({ d.login(profile,password,otp.trim()) },
+            Choices(method,mapOf("totp" to "TOTP","recovery" to "Recovery","yubico" to "Yubico OTP")) {method=it;otp=""}
+            SecretField(when(method){"recovery"->"Wiederherstellungscode";"yubico"->"Yubico OTP";else->"TOTP · optional"},
+                otp,method=="totp") { otp=it }
+            Button({ d.login(profile,password,otp.trim(),method=method) },
                 Modifier.fillMaxWidth().height(52.dp),enabled=!d.busy && address.isNotBlank() &&
                     '@' in user && password.isNotEmpty()) { Text("Anmelden") }
         }
@@ -162,7 +176,7 @@ class MainActivity: ComponentActivity() {
             Fingerprint(pin)
             TextButton({reset=true},enabled=!d.busy) { Text("Zertifikat vergessen") }
         }
-        Muted("Passwort und TOTP werden nicht gespeichert.")
+        Muted("Passwort und Einmalcodes werden nicht gespeichert.")
         OutlinedButton({d.logOpen=true}) { Text("Verbindungsprotokoll") }
     }
 }
@@ -265,6 +279,7 @@ fun JSONObject.title() = when {
         TextButton({d.logOpen=true}) {Text("Verbindungsprotokoll")}
         OutlinedButton({d.logout()}) {Text("Abmelden / Server wechseln")}
     }
+    AccessPanel(d)
     Panel {
         Heading("Darstellung")
         Strip {
