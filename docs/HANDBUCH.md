@@ -1,4 +1,8 @@
-# ProxDeck für Android
+# ProxDeck · Handbuch
+
+[← Zur Übersicht](../README.md) · [Erste Schritte](ERSTE-SCHRITTE.md) · [Funktionen](FUNKTIONEN.md) · [Build und Releases](RELEASE.md)
+
+[Anmeldung](#erste-anmeldung) · [Zertifikate](#serververtrauen) · [Diagnose](#verbindungsfehler-melden) · [Bedienung](#bedienung) · [Terminal](#zusatztastatur) · [Tests](#build-und-tests)
 
 Lokaler Android-Client für Proxmox VE und Proxmox Backup Server. Version 1.9.1, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
 

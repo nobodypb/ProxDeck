@@ -2,6 +2,16 @@
 
 [Zur Übersicht](../README.md) · [Android-Gerätetests](HANDBUCH.md#build-und-tests) · [Workflow](../.github/workflows/android.yml)
 
+## Selbst bauen
+
+JDK 21, Android SDK Platform 36 und Build Tools 35.0.0 installieren. `ANDROID_HOME` setzen oder `sdk.dir` in `local.properties` angeben.
+
+```sh
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
+
+Die Debug-APKs liegen unter `app/build/outputs/apk/debug/` und lassen sich parallel zur Release-App installieren. [Gerätetests und Testumfang](HANDBUCH.md#build-und-tests)
+
 ## Lokale Prüfung
 
 JDK 21 und Android SDK Command-line Tools einrichten. Die SDK-Lizenzen müssen akzeptiert sein. Vom Projektverzeichnis aus ausführen.
