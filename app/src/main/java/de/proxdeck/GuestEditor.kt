@@ -145,6 +145,7 @@ internal fun updateProperty(original:String,key:String,value:String):String {
                     }
                     f.key=="_value" && fields["_key"]?.startsWith("net")==true ->
                         DeviceOptions(r,f.copy(key=fields.getValue("_key")),v,update)
+                    f.key=="description" -> OutlinedTextField(v,update,Modifier.fillMaxWidth(),label={Text(f.label)},minLines=3)
                     f.key=="cores" || f.key=="memory" -> Amount(f.label,v,f.key=="memory",update)
                     f.key in listOf("onboot","online","restart","with-local-disks") -> Flag(f.label.substringBefore(" ("),v=="1") {update(if(it)"1" else "0")}
                     f.key=="size" -> {

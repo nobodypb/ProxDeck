@@ -78,7 +78,12 @@ internal fun pendingChanges(data:Any?)=data.rows().filter {
                 val summary=changes.joinToString(" · ") {(name,old,new)->
                     (if(changes.size>1) "$name " else "")+"$old → $new"
                 }
-                OptionRow(label,summary) {
+                val edit=d.drafts[r.base]?.edits?.get(key)
+                if(edit!=null) {
+                    val draft=differences(key,edit).joinToString(" · ") {it.third}
+                    Text("$label · Entwurf $draft",color=MaterialTheme.colorScheme.primary)
+                }
+                OptionRow(label+" · Aktiv → vorgemerkt",summary) {
                     undo=Action("Änderung zurücknehmen",r.base+"/config","PUT",
                         mapOf("revert" to key,"digest" to config.str("digest")),target="$label · Vorgemerkte Änderung verwerfen?\n$summary")
                 }

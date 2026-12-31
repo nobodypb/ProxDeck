@@ -112,9 +112,10 @@ internal fun resizeText(disk:String,size:String,delta:String):String {
     val cpu=cfg.str("cores").ifEmpty { if(vm) "1" else "" }
     val ram=cfg.str("memory").ifEmpty { (r.optLong("maxmem")/1048576).toString() }
     val items=actions(r,cfg)
-    fun edit(title:String,key:String,initial:String)=select(Action(title,r.base+"/config","PUT",inputs=listOf(Input(key,title,initial))))
+    fun edit(title:String,key:String,initial:String)=select(Action(title,r.base+"/config","PUT",inputs=listOf(Input(key,title,initial,key in setOf("tags","description")))))
     Panel {
         Heading("System")
+        if(draft.edits.isNotEmpty()) Muted("Die markierten Werte gehören zum lokalen Entwurf.")
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable {edit("Name",name,cfg.str(name))},
             verticalAlignment=Alignment.CenterVertically) {
             Text("Name",Modifier.weight(1f))
@@ -134,7 +135,11 @@ internal fun resizeText(disk:String,size:String,delta:String):String {
             Switch(cfg.optInt("onboot")==1,{draft.put(config,"onboot",if(it)"1" else "0")})
         }
     }
-    Panel { SystemFlags(vm,cfg,config,draft) }
+    Panel {
+        SystemFlags(vm,cfg,config,draft)
+        OptionRow("Tags",cfg.str("tags").ifBlank {"Hinzufügen"}) {edit("Tags · mit Semikolon trennen","tags",cfg.str("tags"))}
+        OptionRow("Notizen",cfg.str("description").ifBlank {"Hinzufügen"}) {edit("Notizen","description",cfg.str("description"))}
+    }
     val devices=items.filter {it.path==r.base+"/config" && it.inputs.size==1}
     Panel {
         Heading("Geräte")
@@ -152,7 +157,7 @@ internal fun resizeText(disk:String,size:String,delta:String):String {
                 size!=null -> "Disk · "
                 else -> ""
             })+f.key+(size?.let {" · $it"} ?: ""),
-                (if(f.key in draft.edits) "Vorgemerkt · " else "")+desc) {select(a)}
+                (if(f.key in draft.edits)  "Entwurf · " else "")+desc) {select(a)}
             if(size!=null && p["media"]!="cdrom" && config.has(f.key) && f.key !in draft.edits) {
                 TextButton({select(Action("Laufwerk vergrößern",r.base+"/resize","PUT",
                     fixed=mapOf("disk" to f.key,"digest" to config.str("digest")),

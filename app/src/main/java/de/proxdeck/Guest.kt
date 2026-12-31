@@ -79,6 +79,7 @@ import androidx.compose.ui.graphics.Color
                             if(vm && running) TextButton({d.open(r)},Modifier.fillMaxWidth()) {Text("Serielle Konsole")}
                         }
                         Panel {
+                            if(running) GuestNetwork(checkNotNull(d.api),r)
                             if(!template) ThresholdLink(d,r)
                             if(!template) Power(d,r,select)
                             OptionRow("Migrieren","Von ${r.node} auf einen anderen Node") {choose("$b/migrate")}

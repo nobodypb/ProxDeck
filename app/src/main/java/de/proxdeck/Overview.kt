@@ -224,6 +224,8 @@ internal fun inventoryRows(all:List<JSONObject>,type:String,query:String)=all.fi
     val query=d.inventoryQuery
     val type=d.inventoryType
     val list=inventoryRows(d.resources,type,query)
+    var batch by remember { mutableStateOf(false) }
+    if(batch) BatchDialog(d,list){batch=false}
     fun filter(kind:String,term:String) {
         d.inventoryType=kind
         d.inventoryQuery=term
@@ -255,6 +257,7 @@ internal fun inventoryRows(all:List<JSONObject>,type:String,query:String)=all.fi
                         }
                     }
                 }
+                if(list.any {it.guest}) TextButton({batch=true}) {Text("Sammelaktion · Gäste auswählen")}
                 if(type=="guests") FilterChip(true,{filter("",query)},{Text("Nur Gäste")},trailingIcon={Icon(Icons.Default.Close,"Filter aufheben")})
                 if(list.isEmpty()) Muted("Keine passenden Ressourcen")
             }
