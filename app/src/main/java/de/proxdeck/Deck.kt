@@ -95,6 +95,9 @@ class Deck(val app: Application): AndroidViewModel(app) {
     var web by mutableStateOf<Web?>(null)
     var message by mutableStateOf("")
     var tasksRestricted by mutableStateOf(false)
+    private val tracker=HealthTracker()
+    internal var health by mutableStateOf(Health())
+    internal var healthOpen by mutableStateOf(false)
     var warning by mutableStateOf("")
     var busy by mutableStateOf(false)
     val shells = mutableStateListOf<Shell>()
@@ -222,6 +225,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
                     cycle++
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
+                    tracker.reset()
                     failures++
                     Diagnostics.event("POLL failed count=$failures ${failureType(e)}")
                     if (e.review() != null) {
@@ -241,6 +245,8 @@ class Deck(val app: Application): AndroidViewModel(app) {
         }
     }
     private suspend fun refresh(client: Api) {
+        val started=android.os.SystemClock.elapsedRealtime()
+        val timestamp=System.currentTimeMillis()
         val all = client.request("/cluster/resources").rows()
         resources = all
         selected?.let { current ->
@@ -259,12 +265,18 @@ class Deck(val app: Application): AndroidViewModel(app) {
         previousTraffic = now to traffic
         history = (history + listOf(listOf(nodes.map { it.optDouble("cpu",0.0) }.average()
             .takeIf { it.isFinite() } ?: 0.0,fraction("mem","maxmem"),fraction("disk","maxdisk"),rate))).takeLast(60)
-        val status = optionalReport { client.request("/cluster/status").rows() }
-        cluster = status.orEmpty()
-        val recent = optionalReport { client.request("/cluster/tasks").rows() }
+        var status:List<JSONObject>?=null
+        var recent:List<JSONObject>?=null
+        try {
+            status = optionalReport { client.request("/cluster/status").rows() }
+            cluster = status.orEmpty()
+            recent = optionalReport { client.request("/cluster/tasks").rows() }
+        } finally {
+            if(api===client) health=tracker.sample(all,status,recent,started,timestamp)
+        }
         tasksRestricted = recent == null
         tasks = recent.orEmpty().sortedByDescending { it.optLong("starttime") }
-        warning = if (status == null) "Clusterstatus ohne Sys.Audit nicht sichtbar" else ""
+        warning = ""
     }
     fun favoriteKey(r: JSONObject) = "${api?.host}|${api?.user}|${r.str("id")}"
     fun open(r: JSONObject) {
@@ -360,6 +372,9 @@ class Deck(val app: Application): AndroidViewModel(app) {
         web = null
         page = 0
         selected = null
+        tracker.reset()
+        health = Health()
+        healthOpen = false
         resources = emptyList()
         history = emptyList()
         previousTraffic = null

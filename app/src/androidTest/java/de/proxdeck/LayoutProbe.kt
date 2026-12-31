@@ -24,7 +24,7 @@ import kotlin.math.*
 
 // Android-test-only fixtures. Render the sample content into the debug app's
 // private cache. No system screenshots or network calls are needed.
-internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,picker:Boolean,out:Bundle,roadmap:Boolean=false) {
+internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,picker:Boolean,out:Bundle,roadmap:Boolean=false,health:Boolean=false) {
     lateinit var model:Deck
     val current=mutableStateOf("")
     val cfg=JSONObject("""{"name":"atlas","cores":4,"memory":4096,"onboot":1,"scsi0":"local-lvm:vm-103-disk-0,size=32G","net0":"virtio,bridge=vmbr0,tag=10","digest":"fixture"}""")
@@ -67,6 +67,12 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
         model.tasks=emptyList()
         model.history=List(60) { i -> listOf(.24+sin(i*.28)*.14+sin(i*1.6)*.09,
             .54+cos(i*.22)*.07,.32+.002*i,.3+abs(cos(i*.43)*sin(i*.16))*3) }
+        if(health) {
+            rows[3].put("status","offline")
+            rows[6].put("disk",89).put("maxdisk",100)
+        }
+        rows.filter {it.kind=="node"}.forEach {it.put("maxmem",2048).put("maxdisk",1024)}
+        model.health=HealthTracker().sample(rows,model.cluster,model.tasks,SystemClock.elapsedRealtime(),System.currentTimeMillis())
         activity.setContent {
             val name=current.value
             val scheme=deckColors(if(name=="light" || name=="filtered")"Hell" else "Dunkel")
@@ -86,7 +92,7 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
             }
         }
     }
-    val examples=if(roadmap) listOf("history","hardware","backups","access","cluster-admin") else if(picker) listOf("picker","sessions","filtered") else
+    val examples=if(health) listOf("alerts","health") else if(roadmap) listOf("history","hardware","backups","access","cluster-admin") else if(picker) listOf("picker","sessions","filtered") else
         listOf("dashboard","inventory","hardware","guest","light","settings","shell")
     for(name in examples) {
         runOnMainSync {
@@ -106,6 +112,17 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
         }
         waitForIdleSync()
         SystemClock.sleep(900)
+        if(health) {
+            runOnMainSync {
+                model.health=HealthTracker().sample(rows,model.cluster,model.tasks,SystemClock.elapsedRealtime(),System.currentTimeMillis())
+            }
+            awaitLabel(activity,"1 kritisch · 1 Warnung")
+            if(name=="health") {
+                press("1 kritisch · 1 Warnung")
+                awaitLabel(activity,"Systemzustand")
+                awaitLabel(activity,"Speicher freigeben")
+            }
+        }
         if(name=="access") press("Zugriffsverwaltung")
         if(name=="cluster-admin") press("Cluster verwalten")
         if(name=="history") {press("Tag");press("RAM")}
@@ -138,7 +155,22 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
         bitmap.recycle()
     }
     try {
-        if(roadmap) out.putString("Roadmap","History, hardware, backups, access and cluster passed")
+        if(health) {
+            press("pve1 · Offline")
+            waitForIdleSync()
+            check(model.selected===rows[3] && !model.healthOpen)
+            runOnMainSync {
+                model.selected=null
+                rows[3].put("status","online")
+                rows[6].put("disk",30)
+                model.health=HealthTracker().sample(rows,model.cluster,model.tasks,SystemClock.elapsedRealtime(),System.currentTimeMillis())
+            }
+            awaitLabel(activity,"Keine Auffälligkeiten")
+            runOnMainSync { model.health=model.health.copy(sampled=SystemClock.elapsedRealtime()-31000) }
+            awaitLabel(activity,"Stand veraltet")
+            out.putString("Health","Alert summary, details, node navigation, recovery and stale state passed")
+        }
+        else if(roadmap) out.putString("Roadmap","History, hardware, backups, access and cluster passed")
         else if(picker) {
             press("LXC")
             press("Filter zurücksetzen")

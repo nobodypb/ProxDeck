@@ -1,6 +1,22 @@
 # ProxDeck für Android
 
-Lokaler Android-Client für Proxmox VE. Version 1.0.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+Lokaler Android-Client für Proxmox VE. Version 1.1.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+
+## Änderungen in 1.1.0
+
+Die Übersicht zeigt direkt unter den Statuszahlen die höchste Auffälligkeit und die Anzahl nach Schweregrad. Antippen öffnet **Systemzustand**. Im Inventar steht ein Hinweis an der betroffenen Ressource. Auf den übrigen Hauptseiten führt das Warnsymbol oben zur Liste. Bei offenen Terminals bleibt die Arbeitsfläche frei.
+
+| Anzeige | Auslöser |
+|---|---|
+| Kritisch | Quorum verloren, Knoten offline, expliziter Fehler bei Gast oder Storage, HA-Fehler, Disk ab 95 % belegt |
+| Warnung | Disk ab 85 %, CPU oder RAM ab 90 % in drei aufeinanderfolgenden Abfragen, fehlgeschlagene oder mit Warnung beendete Tasks |
+| Ungeklärt | Unbekannter Status, eingeschränkter Zugriff oder fehlende Knotenmesswerte |
+| Stand veraltet | Abfrage fehlgeschlagen oder letzter Datenstand mindestens 30 Sekunden alt |
+
+- Die Erkennung verwendet die normalen Abfragen während der angemeldeten Sitzung. Sie löst keine Aktionen aus und verschickt keine Push-Nachrichten. Sichtbarkeit und Aktualität hängen von den Berechtigungen und den Daten des Servers ab.
+- Die Disk-Prüfung umfasst Systemdisk, Storage und gemeldete LXC-Root-Belegung. Die Belegung von Dateisystemen in VMs kennt der Host nicht. Ausgeschaltete Gäste und deaktivierte Speicher lösen allein keine Warnung aus. Bei einem ausgefallenen Knoten werden Folgehinweise zu seinen nicht erreichbaren Gästen und Speichern unterdrückt.
+- Ein Tipp auf eine Ressource öffnet die Details. Task-Hinweise stammen aus den zuletzt von Proxmox gelieferten Einträgen mit Abschluss innerhalb der letzten 24 Stunden. Auch nach erfolgreicher Wiederholung bleibt der ursprüngliche Eintrag sichtbar, solange er in dieser Auswahl ist. Ein Tipp auf einen Task mit gültiger UPID führt zum Protokoll.
+- Unter **Knoten → Laufwerke & SMART** markiert die App auffällige SMART-Werte und SSD-Verschleiß ab 80 % bzw. kritisch ab 95 %. Diese Prüfung erfolgt nur beim Aufruf der Laufwerksdaten.
 
 ## Änderungen in 1.0.0
 

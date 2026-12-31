@@ -73,7 +73,7 @@ internal fun String.statusLabel()=when(this) {
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
-@Composable internal fun TopBar(d:Deck,r:JSONObject?) {
+@Composable internal fun TopBar(d:Deck,r:JSONObject?,outdated:Boolean) {
     Row(Modifier.fillMaxWidth().padding(horizontal=5.dp).heightIn(min=50.dp),verticalAlignment=Alignment.CenterVertically) {
         if(r!=null) IconButton({d.selected=null}) {Icon(Icons.AutoMirrored.Filled.ArrowBack,"Zurück")}
         else Image(painterResource(R.drawable.logo),null,Modifier.padding(horizontal=7.dp).size(34.dp))
@@ -89,7 +89,13 @@ internal fun String.statusLabel()=when(this) {
         if(r!=null) {
             StatusLabel(r.str("status").statusLabel(),statusTint(r.str("status")))
             IconButton({d.desktop()}) {Text("↗",Modifier.semantics { contentDescription="Weboberfläche" },fontSize=24.sp)}
-        } else TextButton({d.desktop()}) { Text("Web-UI ↗") }
+        } else {
+            if(d.page!=0 && (outdated || d.health.findings.isNotEmpty())) IconButton({d.healthOpen=true}) {
+                Icon(Icons.Default.Warning,"Systemzustand · "+if(outdated)"Daten veraltet" else d.health.summary,
+                    tint=healthColor(d.health.findings.firstOrNull()?.level ?: Severity.UNKNOWN))
+            }
+            TextButton({d.desktop()}) { Text("Web-UI ↗") }
+        }
     }
 }
 

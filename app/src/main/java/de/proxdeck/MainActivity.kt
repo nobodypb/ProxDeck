@@ -187,6 +187,21 @@ class MainActivity: ComponentActivity() {
         Browser(d,web)
         return
     }
+    val health=d.health
+    var stale by remember(health.sampled) { mutableStateOf(health.stale(SystemClock.elapsedRealtime())) }
+    LaunchedEffect(health.sampled) {
+        val sample=health.sampled ?: return@LaunchedEffect
+        while(!stale) {
+            kotlinx.coroutines.delay(1000)
+            stale=health.stale(SystemClock.elapsedRealtime())
+        }
+    }
+    val outdated=stale || d.warning.isNotBlank()
+    if(d.healthOpen) {
+        BackHandler {d.healthOpen=false}
+        HealthPage(d,outdated)
+        return
+    }
     val r = d.selected
     val active=d.active
     var choosing by remember(d.page,active) { mutableStateOf(false) }
@@ -209,7 +224,7 @@ class MainActivity: ComponentActivity() {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        if (!typing && !inShell) TopBar(d,r)
+        if (!typing && !inShell) TopBar(d,r,outdated)
         if (d.notice.isNotBlank() && !typing && !full) {
             val current=d.notice
             val path=d.noticePath
@@ -231,11 +246,11 @@ class MainActivity: ComponentActivity() {
                 }
             }
         }
-        if (d.warning.isNotBlank() && !inShell) WarningLine(d.warning)
+        if (outdated && !inShell) WarningLine(d.warning.ifBlank {"Daten veraltet · Letzte Abfrage vor mindestens 30 Sekunden"})
         Box(Modifier.weight(1f)) {
             if (r != null) Detail(d,d.resources.firstOrNull{it.str("id")==r.str("id")} ?: r)
             else when (d.page) {
-                0 -> Dashboard(d)
+                0 -> Dashboard(d,outdated)
                 1 -> Inventory(d)
                 2 -> if(active==null || choosing) ShellPicker(d) { session ->
                     d.active=session

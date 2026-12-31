@@ -163,10 +163,12 @@ internal fun sample(row:JSONObject,metric:String):Double? {
                 var smart by remember(path) {mutableStateOf(false)}
                 HorizontalDivider()
                 OptionRow(path+" · "+disk.str("health"),disk.str("model")+" · "+sizeText(disk.optDouble("size"))) {smart=!smart}
+                diskFindings(disk).forEach { HealthRow(it) }
                 Fact("Seriennummer",disk.str("serial"))
                 disk.optDouble("wearout").takeIf {it.isFinite() && it>=0}?.let {Fact("Verschleiß","%.0f %%".format(it))}
                 if(smart) Fetch(path to revision,{api.request("$b/disks/smart",fields=mapOf("disk" to path)) as JSONObject}) {data->
                     Fact("SMART",data.str("health"))
+                    if(data.str("health")!=disk.str("health")) diskFindings(data).forEach { HealthRow(it) }
                     data.optJSONArray("attributes").rows().forEach { Fact(it.str("name"),it.str("raw").ifBlank {it.str("value")}) }
                     if(data.str("text").isNotBlank()) Text(data.str("text"),Modifier.horizontalScroll(rememberScrollState()),fontSize=12.sp,fontFamily=FontFamily.Monospace)
                 }

@@ -72,6 +72,10 @@ import org.json.JSONObject
             }
             Text("$sub · ${status.statusLabel()}",style=MaterialTheme.typography.bodySmall,
                 color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+            d.health.byResource[r.str("id")]?.firstOrNull()?.let { item ->
+                Text(item.level.label+" · "+item.title.substringAfterLast(" · "),color=healthColor(item.level),
+                    style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold)
+            }
         }
         if(!r.isNull("cpu") && status in listOf("running","online")) {
             Column(horizontalAlignment=Alignment.End) {
@@ -132,7 +136,7 @@ import org.json.JSONObject
     }
 }
 
-@Composable fun Dashboard(d: Deck) {
+@Composable fun Dashboard(d: Deck,outdated:Boolean) {
     val nodes=d.resources.filter {it.kind=="node"}
     val cluster=d.cluster.firstOrNull {it.kind=="cluster"}
     val guests=d.resources.filter {it.guest}
@@ -162,6 +166,7 @@ import org.json.JSONObject
                 VerticalDivider(Modifier.height(32.dp))
                 Count("Tasks aktiv",if(d.tasksRestricted)"–" else d.tasks.count {!it.has("endtime")}.toString()) {d.runningOnly=true;d.page=3}
             }
+            HealthSummary(d,outdated)
         }
     }
     @Composable fun Group(name:String,rows:List<JSONObject>) {
