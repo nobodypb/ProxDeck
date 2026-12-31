@@ -88,7 +88,7 @@ class Shell(val target: JSONObject, private val api: Api) {
                 val ticket = proxy.getString("ticket")
                 val url = api.url(target.base + "/vncwebsocket",
                     mapOf("port" to proxy.getString("port"), "vncticket" to ticket))
-                val request = Request.Builder().url(url).header("Cookie",api.cookie)
+                val request = api.authorize(Request.Builder().url(url))
                     .header("Sec-WebSocket-Protocol","binary").build()
                 socket = api.writeClient.newWebSocket(request, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {

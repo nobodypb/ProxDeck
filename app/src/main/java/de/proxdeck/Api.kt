@@ -70,7 +70,12 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
         require(ticket.startsWith("PVE:") && !ticket.startsWith("PVE:!tfa!")) { "Anmeldung unvollständig" }
         auth = Auth(ticket, data.getString("CSRFPreventionToken"))
     }
-    suspend fun renew() = login(checkNotNull(auth).ticket)
+    suspend fun renew() { if(!tokenMode) login(checkNotNull(auth).ticket) }
+    internal fun peer(url:HttpUrl,pin:String)=Api(url,user,fingerprint=pin).also {
+        it.auth=auth
+        it.token=token
+    }
+    internal fun authorize(req:Request.Builder):Request.Builder=token?.let {req.header("Authorization",it)} ?: req.header("Cookie",cookie)
 
     suspend fun request(path: String, method: String = "GET", fields: Map<String,String> = emptyMap(),
                         upload: RequestBody? = null): Any? = exchange(path,method,fields,upload,false)

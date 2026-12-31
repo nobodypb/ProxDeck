@@ -42,6 +42,15 @@ class Deck(val app: Application): AndroidViewModel(app) {
     @set:androidx.annotation.VisibleForTesting
     var api by mutableStateOf<Api?>(null)
         internal set
+    internal var primary=""
+    internal var alternates by mutableStateOf(mapOf<String,String>())
+    internal var preferVpn by mutableStateOf(setOf<String>())
+    internal var cacheProfiles by mutableStateOf(setOf<String>())
+    private var cacheTime=0L
+    private fun unlink(server:String) {
+        alternates=alternates.filterNot {it.value==server || it.key.startsWith("${server.length}:$server")}
+        preferVpn=preferVpn.intersect(alternates.keys)
+    }
     var modules by mutableStateOf(homeModules)
     var hiddenModules by mutableStateOf(emptySet<String>())
     var theme by mutableStateOf("Dunkel")
@@ -51,6 +60,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     var review by mutableStateOf<ReviewCertificate?>(null)
     fun pin(address: String) = runCatching { pins[origin(address).toString()] }.getOrNull()
     fun forget(address: String) {
+        unlink(origin(address).toString())
         app.stopWatch(origin(address).toString())
         realms=null
         pins = pins - origin(address).toString()
@@ -63,7 +73,11 @@ class Deck(val app: Application): AndroidViewModel(app) {
         if(app.watchConfig()?.str("owner")==p.user) app.stopWatch(server.toString())
         if(profiles.none {origin(it.address)==server && it.user==p.user})
             profilesLimits=profilesLimits-profileScope(server.toString(),p.user)
-        if (profiles.none { origin(it.address) == server }) pins = pins - server.toString()
+        val key=profileScope(server.toString(),p.user)
+        app.watchCache(key,null)
+        cacheProfiles=cacheProfiles-key
+        alternates=alternates.filterNot {(k,v)->k==key || (v==server.toString() && k.endsWith("/"+p.user))}
+        if (profiles.none { origin(it.address) == server }) {unlink(server.toString());pins = pins - server.toString()}
         save()
     }
     var profiles by mutableStateOf(listOf<Profile>())
@@ -102,7 +116,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     var message by mutableStateOf("")
     var tasksRestricted by mutableStateOf(false)
     private var profilesLimits by mutableStateOf(emptyMap<String,Thresholds>())
-    private fun scope()=checkNotNull(api).let {profileScope(it.host.toString(),it.user)}
+    private fun scope()=checkNotNull(api).let {profileScope(primary.ifBlank {it.host.toString()},it.user)}
     internal val thresholds:Thresholds get()=profilesLimits[scope()] ?: Thresholds()
     internal var limitPage by mutableStateOf<LimitPage?>(null)
     internal fun storeLimits(id:String,values:Map<Metric,Limits>) {
@@ -149,6 +163,9 @@ class Deck(val app: Application): AndroidViewModel(app) {
                     locked = lock
                     profiles = json.getJSONArray("profiles").rows().map { p -> Profile(p.str("address"),p.str("user")) }
                     fun strings(k: String) = json.getJSONArray(k).let { a -> List(a.length()) { a.getString(it) } }
+                    json.optJSONObject("alternates")?.let {o->alternates=o.keys().asSequence().associateWith {o.str(it)}}
+                    if(json.has("vpn")) preferVpn=strings("vpn").toSet()
+                    if(json.has("offline")) cacheProfiles=strings("offline").toSet()
                     if(json.has("modules")) modules=orderModules(strings("modules"))
                     if(json.has("hidden")) hiddenModules=strings("hidden").toSet()
                     favorites = strings("favorites").toSet()
@@ -165,6 +182,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     fun save() {
         val json = JSONObject().put("pins",JSONObject(pins)).put("theme",theme).put("lock",lock)
             .put("profiles",JSONArray(profiles.map { JSONObject().put("address",it.address).put("user",it.user) }))
+            .put("alternates",JSONObject(alternates)).put("vpn",JSONArray(preferVpn)).put("offline",JSONArray(cacheProfiles))
             .put("limits",encodeThresholds(profilesLimits)).put("modules",JSONArray(modules)).put("hidden",JSONArray(hiddenModules))
             .put("shellFontSp",shellSize).put("largeKeys",largeKeys)
             .put("keyOrder",JSONArray(keyOrder)).put("symbols",symbols).put("favorites",JSONArray(favorites)).put("snippets",JSONArray(snippets)).toString()
@@ -220,14 +238,18 @@ class Deck(val app: Application): AndroidViewModel(app) {
         check(accepted == null || (accepted === review && accepted.server == server && saved == null && accepted.previous == null))
         review = null
         val fingerprint = saved ?: accepted?.leaf?.sha256()
-        val connection = Api(server,profile.user,fingerprint=fingerprint)
+        var connection = newClient(profile,fingerprint)
         try {
-            connection.loginWithFactor(password,otp,method)
+            if('!' in profile.user) {
+                connection.setToken(password)
+                connection.request("/cluster/resources")
+            } else connection.loginWithFactor(password,otp,method)
         } catch (e: Exception) {
             connection.close()
             val certificate = e.review()
             if (certificate != null) {
-                review = ReviewCertificate(server,certificate.leaf,saved)
+                if(connection.host!=server) error("Zertifikat der Ausweichadresse prüfen.")
+            review = ReviewCertificate(server,certificate.leaf,saved)
                 return@runAction
             }
             throw e
@@ -236,6 +258,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
         profiles = (listOf(profile) + profiles).distinct()
         save()
         Diagnostics.event("SESSION login")
+        primary=server.toString()
         api = connection
         polling = viewModelScope.launch {
             var cycle = 0
@@ -263,6 +286,26 @@ class Deck(val app: Application): AndroidViewModel(app) {
                         return@launch
                     }
                     warning = "Daten eventuell veraltet · ${e.message}"
+                    if(failoverAllowed(e) && shells.isEmpty() && web==null && !busy) {
+                        val other=routeFor(profile).singleOrNull {it!=connection.host.toString()}
+                        if(other!=null && routeFor(profile).size==2) {
+                            val peer=connection.peer(origin(other),checkNotNull(pin(other)))
+                            try {
+                                peer.request("/cluster/resources")
+                                ensureActive()
+                                if(shells.isEmpty() && web==null && !busy && other in routeFor(profile)) {
+                                    val old=connection
+                                    connection=peer
+                                    api=peer
+                                    old.close()
+                                    notice="Verbindung über ${peer.host.host}"
+                                    continue
+                                }
+                            } catch(cancel:CancellationException){throw cancel}
+                            catch(_:Exception){Diagnostics.event("POLL alternate unavailable")}
+                            finally {if(connection!==peer) peer.close()}
+                        }
+                    }
                 }
                 delay(5000)
             }
@@ -301,8 +344,13 @@ class Deck(val app: Application): AndroidViewModel(app) {
         tasksRestricted = recent == null
         tasks = recent.orEmpty().sortedByDescending { it.optLong("starttime") }
         warning = ""
+        val key=scope()
+        if(key in cacheProfiles && (cacheTime==0L || started-cacheTime>60000)) {
+            cacheTime=started
+            runCatching {app.watchCache(key,snapshot(all,timestamp))}
+        }
     }
-    fun favoriteKey(r: JSONObject) = "${api?.host}|${api?.user}|${r.str("id")}"
+    fun favoriteKey(r: JSONObject) = "${primary.ifBlank {api?.host.toString()}}|${api?.user}|${r.str("id")}"
     fun open(r: JSONObject) {
         if (page != 2) shellOrigin = selected?.let { page to it }
         val shell = Shell(r,api!!)
@@ -323,6 +371,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     }
     private fun openBrowser(page: Web) = runAction {
         val session = checkNotNull(api)
+        check(!session.tokenMode) {"Web-UI und noVNC benötigen eine Passwortsitzung."}
         // Force a new pinned TLS connection before handing a cookie to Android WebView.
         val check = Api(session.host,session.user,fingerprint=session.fingerprint)
         try {
@@ -392,6 +441,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
         operation?.cancel()
         shells.toList().forEach { close(it) }
         api?.close()
+        primary="";cacheTime=0L
         api = null
         web = null
         page = 0

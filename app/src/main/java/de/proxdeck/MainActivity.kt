@@ -150,9 +150,9 @@ class MainActivity: ComponentActivity() {
         Panel {
             Heading("Anmeldung")
             Field("Hostname oder IP · Port 8006",address) { address=it; password=""; otp="" }
-            Field("Benutzer@Realm",user) { user=it; password=""; otp="" }
+            Field("Benutzer@Realm oder user@realm!token",user) { user=it; password=""; otp="" }
             val discovered=d.realms?.takeIf {it.first==runCatching {origin(address).toString()}.getOrNull()}?.second
-            Strip {
+            if('!' !in user) Strip {
                 val choices=discovered?.filter {it.kind!="openid"}?.map {it.str("realm")} ?: listOf("pam","pve")
                 choices.forEach {realm->
                     FilterChip(user.substringAfterLast('@',"")==realm,{
@@ -162,14 +162,16 @@ class MainActivity: ComponentActivity() {
                 TextButton({d.discover(address)},enabled=!d.busy && address.isNotBlank()) {Text("Realms laden")}
             }
             if(discovered?.any {it.kind=="openid"}==true) Muted("OpenID erfordert eine Anmeldung im Browser.")
-            Field("Passwort",password,true) { password=it }
-            Choices(method,mapOf("totp" to "TOTP","recovery" to "Recovery","yubico" to "Yubico OTP")) {method=it;otp=""}
-            SecretField(when(method){"recovery"->"Wiederherstellungscode";"yubico"->"Yubico OTP";else->"TOTP · optional"},
+            if('!' in user) Muted("API-Token · Web-UI und noVNC benötigen Passwortlogin.")
+            Field(if('!' in user)"Token-Geheimnis" else "Passwort",password,true) { password=it }
+            if('!' !in user) Choices(method,mapOf("totp" to "TOTP","recovery" to "Recovery","yubico" to "Yubico OTP")) {method=it;otp=""}
+            if('!' !in user) SecretField(when(method){"recovery"->"Wiederherstellungscode";"yubico"->"Yubico OTP";else->"TOTP · optional"},
                 otp,method=="totp") { otp=it }
             Button({ d.login(profile,password,otp.trim(),method=method) },
                 Modifier.fillMaxWidth().height(52.dp),enabled=!d.busy && address.isNotBlank() &&
                     '@' in user && password.isNotEmpty()) { Text("Anmelden") }
         }
+        Offline(d,profile)
         if (pin == null) Muted("Beim ersten Verbinden bestätigst du das Serverzertifikat direkt hier. Verwende den Hostnamen oder die IP aus dem Zertifikat.")
         else Panel {
             Text("Gespeicherter SHA-256-Fingerabdruck")
@@ -287,6 +289,7 @@ fun JSONObject.title() = when {
         Muted("ProxDeck ${BuildConfig.VERSION_NAME}")
     }
     Panel { ThresholdLink(d) }
+    ConnectionSettings(d)
     WatchSettings(d)
     Panel {
         Heading("Terminal")
