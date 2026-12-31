@@ -1,6 +1,10 @@
 # ProxDeck für Android
 
-Lokaler Android-Client für Proxmox VE. Version 0.5.2, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+Lokaler Android-Client für Proxmox VE. Version 0.6.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+
+## Änderungen in 0.6.0
+
+- Node-Dashboard mit Systemdaten, SMART und SSD-Verschleiß. Verlauf auf Knoten und Gästen von der letzten Stunde bis zum Jahr. Messlücken bleiben sichtbar.
 
 ## Änderungen in 0.5.2
 

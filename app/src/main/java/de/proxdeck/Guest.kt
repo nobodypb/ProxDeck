@@ -79,6 +79,7 @@ import androidx.compose.ui.graphics.Color
                             if(vm && running) TextButton({d.open(r)},Modifier.fillMaxWidth()) {Text("Serielle Konsole")}
                         }
                         Panel {
+
                             Heading("Betrieb")
                             if(running) {
                                 OptionRow("Herunterfahren","Betriebssystem geordnet beenden") {choose("$b/status/shutdown")}
@@ -87,6 +88,7 @@ import androidx.compose.ui.graphics.Color
                             OptionRow("Migrieren","Von ${r.node} auf einen anderen Node") {choose("$b/migrate")}
                             OptionRow("Klonen","Vollständige Kopie erstellen") {choose("$b/clone")}
                         }
+                        History(checkNotNull(d.api),r)
                         Panel {
                             Reports(d,listOf("Konfiguration" to "$b/config","Status" to "$b/status/current"))
                             if(!template && !running) OptionRow("In Template umwandeln",danger=true) {choose("$b/template")}
