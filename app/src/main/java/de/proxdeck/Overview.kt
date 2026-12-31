@@ -167,7 +167,7 @@ import org.json.JSONObject
                 Count("Tasks aktiv",if(d.tasksRestricted)"–" else d.tasks.count {!it.has("endtime")}.toString()) {d.runningOnly=true;d.page=3}
             }
             HealthSummary(d,outdated)
-            d.health.wallTime?.let {Muted("${{d.api!!.host.host} · Stand "+java.text.DateFormat.getTimeInstance().format(java.util.Date(it)))}
+            d.health.wallTime?.let {Muted("${d.api!!.host.host} · Stand "+java.text.DateFormat.getTimeInstance().format(java.util.Date(it)))}
         }
     }
     @Composable fun Group(name:String,rows:List<JSONObject>) {

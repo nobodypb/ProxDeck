@@ -42,7 +42,7 @@ internal fun orderModules(input:List<String>)=(input.filter {it in homeModules}+
                 if(results.isEmpty() && tasks.isEmpty())item {Muted("Keine Treffer")}
                 items(results) {r->
                     Row(verticalAlignment=Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) {OptionRow(r.title(),"${{r.typeLabel()} · ${{r.str("status").statusLabel()}") {
+                        Box(Modifier.weight(1f)) {OptionRow(r.title(),"${r.typeLabel()} · ${r.str("status").statusLabel()}") {
                             close();d.selected=r
                         }}
                         if(r.kind=="node" && r.str("status")=="online" || r.guest && r.str("status")=="running")
@@ -50,7 +50,7 @@ internal fun orderModules(input:List<String>)=(input.filter {it in homeModules}+
                     }
                     HorizontalDivider()
                 }
-                items(tasks) {t-> OptionRow("${{t.kind} · ${{t.node}",t.str("status")) {
+                items(tasks) {t-> OptionRow("${t.kind} · ${t.node}",t.str("status")) {
                     close();d.selected=null;d.page=3;d.showTask=taskPath(t.str("upid"))
                 }}
             }
