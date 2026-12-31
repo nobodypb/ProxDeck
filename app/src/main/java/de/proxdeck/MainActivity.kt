@@ -287,6 +287,7 @@ fun JSONObject.title() = when {
         Muted("ProxDeck ${BuildConfig.VERSION_NAME}")
     }
     Panel { ThresholdLink(d) }
+    WatchSettings(d)
     Panel {
         Heading("Terminal")
         FontSetting(d)

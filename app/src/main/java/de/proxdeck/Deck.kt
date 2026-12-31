@@ -19,7 +19,7 @@ import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
 
 private val Context.settings by preferencesDataStore("deck")
-private fun cipher(mode: Int, iv: ByteArray? = null): Cipher {
+internal fun cipher(mode: Int, iv: ByteArray? = null): Cipher {
     val alias = "deck-v1"
     val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     val key = store.getKey(alias,null) ?: KeyGenerator.getInstance("AES","AndroidKeyStore").run {
@@ -51,6 +51,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     var review by mutableStateOf<ReviewCertificate?>(null)
     fun pin(address: String) = runCatching { pins[origin(address).toString()] }.getOrNull()
     fun forget(address: String) {
+        app.stopWatch(origin(address).toString())
         realms=null
         pins = pins - origin(address).toString()
         review = null
@@ -59,6 +60,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     fun remove(p: Profile) {
         profiles = profiles - p
         val server = origin(p.address)
+        if(app.watchConfig()?.str("owner")==p.user) app.stopWatch(server.toString())
         if(profiles.none {origin(it.address)==server && it.user==p.user})
             profilesLimits=profilesLimits-profileScope(server.toString(),p.user)
         if (profiles.none { origin(it.address) == server }) pins = pins - server.toString()
@@ -106,6 +108,10 @@ class Deck(val app: Application): AndroidViewModel(app) {
     internal fun storeLimits(id:String,values:Map<Metric,Limits>) {
         val updated=thresholds.updated(id,values)
         val key=scope()
+        app.watchConfig()?.takeIf { it.str("url")==api?.host.toString() && it.str("owner")==api?.user }?.let {
+            it.put("limits",encodeThresholds(mapOf("watch" to updated)))
+            app.watchPrefs().edit().putString("auth",encrypted(it.toString())).apply()
+        }
         profilesLimits=if(updated.entries.isEmpty()) profilesLimits-key else profilesLimits+(key to updated)
         save()
     }

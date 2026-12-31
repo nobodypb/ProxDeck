@@ -43,6 +43,13 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
         client.newBuilder().connectionPool(ConnectionPool(0,1,TimeUnit.SECONDS)).build()
     }
     @Volatile private var auth: Auth? = null
+    @Volatile private var token:String?=null
+    val tokenMode get()=token!=null
+    internal fun setToken(secret:String) {
+        require(user.matches(Regex("[^ @!:=]+@[^ @!:=]+![a-zA-Z0-9._-]+")) && secret.isNotBlank() &&
+            (user+secret).all { it.code in 33..126 }) {"Token-ID und Geheimnis prüfen."}
+        token="PVEAPIToken=$user=$secret"
+    }
     val cookie get() = "PVEAuthCookie=" + checkNotNull(auth).ticket
     fun url(path: String, params: Map<String,String> = emptyMap()): HttpUrl {
         require(path.startsWith('/'))
@@ -77,6 +84,7 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
             fields.forEach { (k,v) -> add(k,v) }
         }.build() else null
         val req = Request.Builder().url(url(path,if (form) emptyMap() else fields)).method(method,body)
+        token?.let {req.header("Authorization",it)}
         auth?.let {
             req.header("Cookie","PVEAuthCookie=" + it.ticket)
             if (method != "GET") req.header("CSRFPreventionToken",it.csrf)
@@ -121,6 +129,7 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
         }
     }
     fun close() {
+        token=null
         auth = null
         client.dispatcher.cancelAll()
         client.connectionPool.evictAll()
