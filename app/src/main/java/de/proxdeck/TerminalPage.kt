@@ -25,6 +25,7 @@ import org.connectbot.terminal.*
     key(s) {
         var selection by remember { mutableStateOf<SelectionController?>(null) }
         var paste by remember { mutableStateOf("") }
+        LaunchedEffect(s) { if(s.suggestion.isNotBlank()) {paste=s.suggestion;s.suggestion=""} }
         var confirmClose by remember { mutableStateOf(false) }
         var trim by remember(paste) { mutableStateOf(true) }
         var font by remember { mutableStateOf(false) }

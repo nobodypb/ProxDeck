@@ -127,6 +127,7 @@ import org.json.*
         }
         if (r.kind=="node") {
             NodeStatus(api,r,reload,d.thresholds.get(r.str("id"),Metric.WEAR))
+            Pools(d,r)
             NetworkPanel(d,r)
             FirewallPanel(d,r)
         }
@@ -152,6 +153,7 @@ import org.json.*
         }
         if(r.kind=="node") Panel {
             Heading("Wartung")
+            Maintenance(d,r)
             actions(r,config).filter { "command" in it.fixed }.forEach { a ->
                 TextButton({action=a},Modifier.fillMaxWidth()) {Text(a.title,color=MaterialTheme.colorScheme.error)}
             }

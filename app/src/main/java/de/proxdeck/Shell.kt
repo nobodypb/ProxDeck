@@ -48,6 +48,7 @@ class ShellModifiers : ModifierManager {
 }
 
 class Shell(val target: JSONObject, private val api: Api) {
+    var suggestion=""
     val title = target.title()
     val destination = if (target.guest) "$title · ${target.node}" else title
     var state by mutableStateOf("Verbinde …")
