@@ -42,6 +42,8 @@ class Deck(val app: Application): AndroidViewModel(app) {
     @set:androidx.annotation.VisibleForTesting
     var api by mutableStateOf<Api?>(null)
         internal set
+    internal var backupOpen by mutableStateOf(false)
+    internal var backupApi by mutableStateOf<Api?>(null)
     internal var primary=""
     internal var alternates by mutableStateOf(mapOf<String,String>())
     internal var preferVpn by mutableStateOf(setOf<String>())
@@ -453,6 +455,9 @@ class Deck(val app: Application): AndroidViewModel(app) {
         watcher.start()
     }
     fun logout() {
+        backupApi?.close()
+        backupApi=null
+        backupOpen=false
         runningOnly = false
         inventoryQuery = ""
         inventoryType = ""

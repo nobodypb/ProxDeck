@@ -1,6 +1,15 @@
 # ProxDeck für Android
 
-Lokaler Android-Client für Proxmox VE. Version 1.8.1, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+Lokaler Android-Client für Proxmox VE und Proxmox Backup Server. Version 1.9.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+
+## Änderungen in 1.9.0
+
+Am Anmeldebildschirm öffnet **Proxmox Backup Server** einen eigenständigen Zugang. Der Standardport ist 8007. Den SHA-256-Fingerabdruck mit dem Wert direkt am Backup Server vergleichen. Bei einem Wechsel sperrt die App den Login, bis der gespeicherte Server nach unabhängiger Prüfung vergessen und das neue Zertifikat bestätigt wird. Profile speichern verschlüsselt Adresse, Benutzerkennung und Fingerabdruck. Passwort, optionaler TOTP-Code oder Token-Geheimnis gelten nur für diese Sitzung. Bei einem API-Token lautet die Kennung etwa `monitor@pbs!android`. Nur die für die jeweiligen Aufgaben benötigten Rechte vergeben.
+
+- **Datastores** zeigt die vom Server gemeldete Belegung und den verfügbaren Platz. Über Namespace, Gruppe und Sicherungszeit gelangst du zu den Dateien, dem Löschschutz und den Notizen. Änderungen am Löschschutz und das Starten der Verifizierung müssen bestätigt werden.
+- **Prune-Vorschau** simuliert pro Gruppe die Regel „Letzte N behalten“. Das ist eine eigene Simulation, kein Abbild aller bestehenden Aufbewahrungsregeln. Es gibt keinen Löschauftrag.
+- **Jobs** zeigt Zeitplan und letzten Zustand für Verifizierung, Sync, Prune und Garbage Collection. **Tasks** zeigt die letzten 50 Einträge mit Status und den ersten 200 Protokollzeilen. „Aktualisieren“ liest den aktuellen Zustand erneut.
+- Diese erste PBS-Version umfasst keine Wiederherstellung, Jobkonfiguration oder PBS-Hintergrundüberwachung. Die Gastwarnungen im VE-Profil arbeiten unabhängig davon. Zum Wechsel zwischen VE und PBS zuerst abmelden.
 
 ## Änderungen in 1.8.1
 

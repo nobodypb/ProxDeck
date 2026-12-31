@@ -53,6 +53,7 @@ class MainActivity: ComponentActivity() {
                         when {
                             !deck.initialized -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                             deck.locked -> Button(::unlock,Modifier.align(Alignment.Center)) { Text("Entsperren") }
+                            deck.backupOpen -> BackupServer(deck)
                             deck.api == null -> Login(deck)
                             else -> ApplicationView(deck)
                         }
@@ -179,6 +180,7 @@ class MainActivity: ComponentActivity() {
             TextButton({reset=true},enabled=!d.busy) { Text("Zertifikat vergessen") }
         }
         Muted("Passwort und Einmalcodes werden nicht gespeichert.")
+        OutlinedButton({password="";otp="";d.review=null;d.backupOpen=true},Modifier.fillMaxWidth(),enabled=!d.busy) { Text("Proxmox Backup Server") }
         OutlinedButton({d.logOpen=true}) { Text("Verbindungsprotokoll") }
     }
 }
