@@ -133,6 +133,7 @@ internal fun resizeText(disk:String,size:String,delta:String):String {
             Switch(cfg.optInt("onboot")==1,{draft.put(config,"onboot",if(it)"1" else "0")})
         }
     }
+    Panel { SystemFlags(vm,cfg,config,draft) }
     val devices=items.filter {it.path==r.base+"/config" && it.inputs.size==1}
     Panel {
         Heading("Geräte")

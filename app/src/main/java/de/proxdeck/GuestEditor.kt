@@ -99,7 +99,9 @@ internal fun updateProperty(original:String,key:String,value:String):String {
     val changed=a.inputs.filter {fields[it.key]!=it.initial}
     val editing=a.path.endsWith("/config")
     val sheet=rememberModalBottomSheetState(skipPartiallyExpanded=true)
-    val dangerous=a.method=="DELETE" || a.path.substringAfterLast('/') in listOf("stop","rollback","template")
+    val migration=a.path.endsWith("/migrate")
+    var ready by remember(review,a) {mutableStateOf(!migration)}
+    val dangerous=a.method=="DELETE" || a.path.substringAfterLast('/') in listOf("stop","rollback","template","reset")
     ModalBottomSheet(onDismissRequest={if(!d.busy)done()},sheetState=sheet) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
             .padding(start=20.dp,end=20.dp,bottom=22.dp),verticalArrangement=Arrangement.spacedBy(13.dp)) {
@@ -123,6 +125,15 @@ internal fun updateProperty(original:String,key:String,value:String):String {
                         if(editing) Text("$before   →   ${if(f.optional && next.isBlank()) "Entfernen" else next}") else Text(next.ifEmpty {"–"})
                     }
                 }
+                if(migration) {
+                    Heading("Migrationsprüfung")
+                    Fetch(a.path to fields.toMap(),{migrationCheck(api,r,fields.toMap())}) {checks->
+                        LaunchedEffect(checks) {ready=checks.problems.isEmpty()}
+                        if(checks.problems.isEmpty()) StatusLabel("Ziel online · keine erkannten Blockaden")
+                        checks.notes.forEach {Muted(it)}
+                        checks.problems.forEach {WarningLine(it)}
+                    }
+                }
                 if(editing) Muted("Einige Änderungen werden erst nach einem Neustart wirksam.")
             } else a.inputs.forEach { f ->
                 val v=fields[f.key].orEmpty()
@@ -135,7 +146,7 @@ internal fun updateProperty(original:String,key:String,value:String):String {
                     f.key=="_value" && fields["_key"]?.startsWith("net")==true ->
                         DeviceOptions(r,f.copy(key=fields.getValue("_key")),v,update)
                     f.key=="cores" || f.key=="memory" -> Amount(f.label,v,f.key=="memory",update)
-                    f.key in listOf("onboot","online","restart") -> Flag(f.label.substringBefore(" ("),v=="1") {update(if(it)"1" else "0")}
+                    f.key in listOf("onboot","online","restart","with-local-disks") -> Flag(f.label.substringBefore(" ("),v=="1") {update(if(it)"1" else "0")}
                     f.key=="size" -> {
                         Amount("Zusätzlich in GiB",v.removePrefix("+").removeSuffix("G"),false) {update("+${it}G")}
                         Muted("Der Speicherplatz wird dauerhaft erweitert.")
@@ -181,13 +192,17 @@ internal fun updateProperty(original:String,key:String,value:String):String {
                                     "Konfiguration geändert. Bitte neu laden und Laufwerk erneut auswählen."
                                 }
                             }
+                            if(migration) {
+                                val check=migrationCheck(api,r,data)
+                                require(check.problems.isEmpty()) {check.problems.joinToString("\n")}
+                            }
                             val result=api.request(a.path,a.method,data)
                             done()
                             d.reportAction(api,r.title()+" · "+a.title,result)
                         } catch(e:Exception) {error=e.message ?: "Anfrage fehlgeschlagen"}
                     }
                 } catch(e:Exception) {error=e.message ?: "Eingaben prüfen"}
-            },Modifier.fillMaxWidth().height(52.dp),enabled=!d.busy && (!editing || changed.isNotEmpty()),
+            },Modifier.fillMaxWidth().height(52.dp),enabled=!d.busy && (!review || ready) && (!editing || changed.isNotEmpty()),
                 colors=if(dangerous) ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error) else ButtonDefaults.buttonColors()) {
                 Text(when { editing -> "In den Entwurf übernehmen"; !review && a.inputs.isNotEmpty() -> "Weiter zur Prüfung"; resize -> "$disk um ${fields["size"]?.removePrefix("+")?.removeSuffix("G")} GiB erweitern"; else -> a.title })
             }

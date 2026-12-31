@@ -80,11 +80,7 @@ import androidx.compose.ui.graphics.Color
                         }
                         Panel {
 
-                            Heading("Betrieb")
-                            if(running) {
-                                OptionRow("Herunterfahren","Betriebssystem geordnet beenden") {choose("$b/status/shutdown")}
-                                OptionRow("Neu starten") {choose("$b/status/reboot")}
-                            } else if(!template) OptionRow("Starten") {choose("$b/status/start")}
+                            if(!template) Power(d,r,select)
                             OptionRow("Migrieren","Von ${r.node} auf einen anderen Node") {choose("$b/migrate")}
                             OptionRow("Klonen","Vollständige Kopie erstellen") {choose("$b/clone")}
                         }
@@ -92,13 +88,13 @@ import androidx.compose.ui.graphics.Color
                         Panel {
                             Reports(d,listOf("Konfiguration" to "$b/config","Status" to "$b/status/current"))
                             if(!template && !running) OptionRow("In Template umwandeln",danger=true) {choose("$b/template")}
-                            if(running) OptionRow("Sofort stoppen",danger=true) {choose("$b/status/stop")}
                             OptionRow("Gast löschen",danger=true) {choose(b)}
                         }
                     }
                     1 -> if(config.length()==0) {
                         if(error.isBlank()) LinearProgressIndicator(Modifier.fillMaxWidth())
                     } else {
+                        Pending(d,r,config,reload)
                         Hardware(d,r,config,select)
                         TextButton(reload) {Text("Konfiguration aktualisieren")}
                     }

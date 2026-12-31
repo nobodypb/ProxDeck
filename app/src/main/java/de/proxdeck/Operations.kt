@@ -40,7 +40,8 @@ fun actions(r: JSONObject, config: JSONObject): List<Action> = buildList {
         Input("newid","Neue ID"),Input(if(vm) "name" else "hostname","Neuer Name"))))
     add(Action("Migrieren","$b/migrate",inputs=listOf(Input("target","Ziel-Node"),
         if(vm) Input("online","Live-Migration (0/1)",if(r.str("status")=="running") "1" else "0")
-        else Input("restart","Stopp und Neustart (0/1)","1"))))
+        else Input("restart","Stopp und Neustart (0/1)",if(r.str("status")=="running") "1" else "0"))+
+        if(vm) listOf(Input("with-local-disks","Lokale Disks mitnehmen","0")) else emptyList()))
     add(Action("Snapshot erstellen","$b/snapshot",inputs=listOf(Input("snapname","Name"),Input("description","Beschreibung",optional=true))))
     add(Action("Backup erstellen","/nodes/${r.node.segment()}/vzdump",fixed=mapOf("vmid" to r.str("vmid")),
         inputs=listOf(Input("storage","Backup-Storage","local"),Input("mode","Modus","snapshot"))))

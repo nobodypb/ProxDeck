@@ -13,9 +13,9 @@ android {
         applicationId 'de.proxdeck'
         minSdk 29
         targetSdk 36
-        versionCode 11
+        versionCode 12
         testInstrumentationRunner "de.proxdeck.InputProbe"
-        versionName '0.6.0'
+        versionName '0.7.0'
     }
     buildTypes {
         debug { applicationIdSuffix ".debug" }
