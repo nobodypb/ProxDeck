@@ -24,7 +24,7 @@ import kotlin.math.*
 
 // Android-test-only fixtures. Render the sample content into the debug app's
 // private cache. No system screenshots or network calls are needed.
-internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,out:Bundle) {
+internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,picker:Boolean,out:Bundle) {
     lateinit var model:Deck
     val current=mutableStateOf("")
     val cfg=JSONObject("""{"name":"atlas","cores":4,"memory":4096,"onboot":1,"scsi0":"local-lvm:vm-103-disk-0,size=32G","net0":"virtio,bridge=vmbr0,tag=10","digest":"fixture"}""")
@@ -55,7 +55,7 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,o
             .54+cos(i*.22)*.07,.32+.002*i,.3+abs(cos(i*.43)*sin(i*.16))*3) }
         activity.setContent {
             val name=current.value
-            val scheme=deckColors(if(name=="light")"Hell" else "Dunkel")
+            val scheme=deckColors(if(name=="light" || name=="filtered")"Hell" else "Dunkel")
             MaterialTheme(colorScheme=scheme) {
                 Surface(Modifier.fillMaxSize(),color=scheme.background) {
                     Box(Modifier.safeDrawingPadding()) {
@@ -65,12 +65,17 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,o
             }
         }
     }
-    for(name in listOf("dashboard","inventory","hardware","guest","light","settings","shell")) {
+    val examples=if(picker) listOf("picker","sessions","filtered") else
+        listOf("dashboard","inventory","hardware","guest","light","settings","shell")
+    for(name in examples) {
         runOnMainSync {
-            model.page=when(name) {"inventory","hardware","guest"->1; "shell"->2; "settings"->4; else->0}
+            model.page=when(name) {"inventory","hardware","guest"->1; "shell","picker","sessions","filtered"->2; "settings"->4; else->0}
             model.selected=if(name in setOf("hardware","guest"))vm else null
             model.guestTabs["qemu/103"]=if(name=="hardware")1 else 0
-            if(name=="shell") {
+            if(name=="sessions") {
+                model.shells.add(Shell(rows[3],api).apply { ready=true; state="Verbunden" })
+                model.shells.add(Shell(rows[1],api).apply { state="Getrennt" })
+            } else if(name=="shell") {
                 val shell=Shell(rows[3],api)
                 model.active=shell
                 model.shells.add(shell)
@@ -80,6 +85,7 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,o
         }
         waitForIdleSync()
         SystemClock.sleep(900)
+        if(name=="filtered") press("Nur Favoriten")
         if(name=="shell") runOnMainSync {
             model.active!!.term.writeInput(("Linux pve1 6.8.12-pve x86_64\r\n\r\nroot@pve1:~# pct list\r\n"+
                 "VMID      Status     Lock  Name\r\n112       running          dns-lab\r\nroot@pve1:~# ").toByteArray())
@@ -97,14 +103,26 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,o
         bitmap.recycle()
     }
     try {
-        if(zoom) {
+        if(picker) {
+            press("LXC")
+            press("Filter zurücksetzen")
+            val original=model.shells.first()
+            press("pve1")
+            press("Neue Sitzung")
+            press("dns-lab")
+            press("Neue Sitzung")
+            press("pve1")
+            waitForIdleSync()
+            check(model.shells.size==2 && model.active===original)
+            out.putString("Picker","Favorites, LXC filter, reset and session switching passed")
+        } else if(zoom) {
             runOnMainSync { model.favorites=emptySet() }
             testZoom(model,out)
         }
     } finally { runOnMainSync { model.logout() } }
 }
 
-private fun Instrumentation.testZoom(model:Deck,out:Bundle) {
+private fun Instrumentation.press(label:String) {
     fun click(node:SemanticsNode,label:String):Boolean {
         val config=node.config
         val matches=config.getOrNull(SemanticsProperties.ContentDescription)?.any { it.startsWith(label) }==true ||
@@ -117,16 +135,17 @@ private fun Instrumentation.testZoom(model:Deck,out:Bundle) {
         if(view is ViewGroup) for(i in 0 until view.childCount) if(find(view.getChildAt(i),label)) return true
         return false
     }
-    fun press(label:String) {
-        repeat(15) {
-            SystemClock.sleep(350)
-            var pressed=false
-            // DropdownMenu lives in a separate popup window inside this process.
-            runOnMainSync { pressed=WindowInspector.getGlobalWindowViews().any { find(it,label) } }
-            if(pressed) return
-        }
-        error("Unavailable action $label")
+    repeat(15) {
+        SystemClock.sleep(350)
+        var pressed=false
+        // DropdownMenu lives in a separate popup window inside this process.
+        runOnMainSync { pressed=WindowInspector.getGlobalWindowViews().any { find(it,label) } }
+        if(pressed) return
     }
+    error("Unavailable action $label")
+}
+
+private fun Instrumentation.testZoom(model:Deck,out:Bundle) {
     val term=checkNotNull(model.active).term
     val rows=mutableListOf<Int>()
     fun columns(size:Int):Int {

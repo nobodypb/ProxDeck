@@ -21,20 +21,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.*
 import org.connectbot.terminal.*
 
-@Composable fun TerminalPage(d: Deck, full:Boolean, fullscreen: () -> Unit) {
-    val s = d.active
-    if (s == null) {
-        Sheet {
-            Heading("Terminal öffnen")
-            if (d.shells.isNotEmpty()) Strip {
-                d.shells.forEach { tab -> OutlinedButton({d.active=tab}) {Text(tab.title)} }
-            }
-            Muted("Proxmox-Shell für Nodes und Container. Virtuelle Maschinen benötigen einen seriellen Port und eine konfigurierte Gastkonsole.")
-            d.resources.filter { (it.kind=="node" || it.guest) && it.str("status") in listOf("online","running") }
-                .forEach { r -> OutlinedButton({d.open(r)},Modifier.fillMaxWidth()) {Text(r.title())} }
-        }
-        return
-    }
+@Composable fun TerminalPage(d: Deck, s: Shell, full:Boolean, choose: () -> Unit, fullscreen: () -> Unit) {
     key(s) {
         var selection by remember { mutableStateOf<SelectionController?>(null) }
         var paste by remember { mutableStateOf("") }
@@ -76,10 +63,10 @@ import org.connectbot.terminal.*
                                 },onClick={tabs=false;d.active=tab})
                             }
                             HorizontalDivider()
-                            DropdownMenuItem(text={Text("Neue Sitzung")},onClick={tabs=false;d.active=null})
+                            DropdownMenuItem(text={Text("Neue Sitzung")},onClick={tabs=false;choose()})
                         }
                     }
-                    IconButton({d.active=null}) {Icon(Icons.Default.Add,"Neue Sitzung",tint=controls)}
+                    IconButton(choose) {Icon(Icons.Default.Add,"Neue Sitzung",tint=controls)}
                     Box {
                         IconButton({font=true},Modifier.semantics {contentDescription="Schriftgröße, ${d.shellSize} sp"}) {
                             Text("Aa",color=controls,fontSize=17.sp)

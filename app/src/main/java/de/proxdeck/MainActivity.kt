@@ -174,19 +174,23 @@ class MainActivity: ComponentActivity() {
         return
     }
     val r = d.selected
-    val inShell = d.page == 2 && d.active != null
+    val active=d.active
+    var choosing by remember(d.page,active) { mutableStateOf(false) }
+    val inShell = d.page == 2 && active != null && !choosing
     val typing = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)>0
     var full by remember(inShell) { mutableStateOf(false) }
     BackHandler(r != null || d.page != 0) {
         when {
             full -> full=false
             r != null -> d.selected=null
+            choosing -> choosing=false
             d.page==2 && d.shellOrigin!=null -> {
                 val (page,guest)=checkNotNull(d.shellOrigin)
                 d.shellOrigin=null
                 d.page=page
                 d.selected=d.resources.firstOrNull { it.str("id")==guest.str("id") }
             }
+            inShell -> d.active=null
             else -> d.page=0
         }
     }
@@ -219,15 +223,21 @@ class MainActivity: ComponentActivity() {
             else when (d.page) {
                 0 -> Dashboard(d)
                 1 -> Inventory(d)
-                2 -> TerminalPage(d,full) { full = !full }
+                2 -> if(active==null || choosing) ShellPicker(d) { session ->
+                    d.active=session
+                    choosing=false
+                } else TerminalPage(d,active,full,{choosing=true}) { full = !full }
                 3 -> Tasks(d)
                 4 -> More(d)
             }
         }
         if (!typing && !full) BottomTabs(d.page) {
-            d.page=it
-            d.selected=null
-            d.shellOrigin=null
+            if(it==2 && inShell) choosing=true
+            else {
+                d.page=it
+                d.selected=null
+                d.shellOrigin=null
+            }
         }
     }
 }

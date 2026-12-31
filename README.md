@@ -1,6 +1,13 @@
 # ProxDeck für Android
 
-Lokaler Android-Client für Proxmox VE. Version 0.5.1, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+Lokaler Android-Client für Proxmox VE. Version 0.5.2, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+
+## Änderungen in 0.5.2
+
+- **Shell** trennt vorhandene Sitzungen von neuen Verbindungen. Unter **Sitzungen** führt ein Tipp zum bestehenden Terminal. Bei einer getrennten Sitzung lässt sich dort die Verbindung neu aufbauen. **Neue Sitzung** öffnet ein weiteres Terminal, auch wenn bereits eine Verbindung zum selben Ziel besteht.
+- Die Suche kombiniert Namen, Gast-ID, Knoten und Tags. Mit `pve2 dns` findest du zum Beispiel den Gast `dns-lab` auf `pve2`. Die Filter **Knoten**, **LXC** und **VM** gelten für beide Bereiche. Für eine neue Sitzung werden nur Online-Knoten und laufende Gäste angeboten. Bei VMs öffnet sich die serielle Konsole.
+- Der Stern in einer Zielzeile ändert die Favoriten auch im Inventar und auf der Übersicht. Favoriten stehen in der Liste oben. Der Stern neben der Suche zeigt nur Favoriten.
+- Über **+** im Terminal oder einen erneuten Tipp auf **Shell** gelangst du zur Liste. Mit der Android-Zurück-Taste kommst du zur bisherigen Sitzung zurück.
 
 ## Änderungen in 0.5.1
 
@@ -92,6 +99,8 @@ adb shell am instrument -w de.proxdeck.debug.test/de.proxdeck.InputProbe
 ```
 
 Mit `adb shell am instrument -w -e gallery true de.proxdeck.debug.test/de.proxdeck.InputProbe` rendert der Android-Test zusätzlich die App-Ansichten mit lokalen Beispieldaten. Die PNG-Dateien liegen nur im privaten Cache der Debug-App unter `layout-*.png`. Die Release-App enthält den Testrunner und die Beispieldaten nicht.
+
+Mit `adb shell am instrument -w -e picker true de.proxdeck.debug.test/de.proxdeck.InputProbe` prüft der Gerätetest die Shell-Auswahl mit simulierten Sitzungen. Er kombiniert Typ- und Favoritenfilter, setzt sie zurück und wechselt mehrmals über **+** zwischen zwei Sitzungen. Die drei Ansichten heißen `layout-picker.png`, `layout-sessions.png` und `layout-filtered.png`.
 
 Für den Bedienungstest der Schriftgröße auf einer frischen Debug-Installation zusätzlich `-e zoom true` vor dem Paketnamen angeben. Der Test betätigt die Schaltflächen über die Compose-Semantik und prüft die Spaltenzahl im selben Terminal vor und nach den Änderungen. Er speichert die Schriftgröße und stellt am Ende den Standard wieder her.
 

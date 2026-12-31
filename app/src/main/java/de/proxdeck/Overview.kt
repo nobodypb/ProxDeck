@@ -19,7 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import org.json.JSONObject
 
-@Composable private fun ResourceIcon(r:JSONObject) {
+@Composable internal fun ResourceIcon(r:JSONObject) {
     val tint=MaterialTheme.colorScheme.onSurfaceVariant
     val dot=statusTint(r.str("status"))
     Canvas(Modifier.size(34.dp)) {
@@ -43,9 +43,21 @@ import org.json.JSONObject
     }
 }
 
-@Composable fun Resource(d: Deck,r: JSONObject) {
+@Composable internal fun FavoriteButton(d: Deck,r: JSONObject) {
     val key=d.favoriteKey(r)
     val star=key in d.favorites
+    IconToggleButton(star,{checked ->
+        d.favorites=if(checked) d.favorites+key else d.favorites-key
+        d.save()
+    },modifier=Modifier.semantics {
+        contentDescription=if(star)"Aus Favoriten entfernen" else "Zu Favoriten hinzufügen"
+    }) {
+        Text(if(star) "★" else "☆",fontSize=23.sp,
+            color=if(star)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable fun Resource(d: Deck,r: JSONObject) {
     val status=r.str("status")
     val name=if(r.guest) r.str("name").ifBlank {r.title()} else if(r.kind=="storage") r.str("storage") else r.title()
     Row(Modifier.fillMaxWidth().clickable {d.selected=r}.heightIn(min=56.dp).padding(start=2.dp),
@@ -67,10 +79,7 @@ import org.json.JSONObject
                 Muted("CPU")
             }
         }
-        IconButton({ d.favorites=if(star) d.favorites-key else d.favorites+key; d.save() }) {
-            Text(if(star) "★" else "☆",Modifier.semantics { contentDescription=if(star)"Aus Favoriten entfernen" else "Zu Favoriten hinzufügen" },
-                fontSize=23.sp,color=if(star)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        FavoriteButton(d,r)
     }
 }
 
