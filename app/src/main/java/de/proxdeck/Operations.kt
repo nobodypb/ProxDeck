@@ -44,7 +44,9 @@ fun actions(r: JSONObject, config: JSONObject): List<Action> = buildList {
         if(vm) listOf(Input("with-local-disks","Lokale Disks mitnehmen","0")) else emptyList()))
     add(Action("Snapshot erstellen","$b/snapshot",inputs=listOf(Input("snapname","Name"),Input("description","Beschreibung",optional=true))))
     add(Action("Backup erstellen","/nodes/${r.node.segment()}/vzdump",fixed=mapOf("vmid" to r.str("vmid")),
-        inputs=listOf(Input("storage","Backup-Storage","local"),Input("mode","Modus","snapshot"))))
+        inputs=listOf(Input("storage","Backup-Storage","local"),Input("mode","Modus","snapshot"),
+            Input("compress","Kompression","zstd"),Input("mailto","E-Mail · optional",optional=true),
+            Input("mailnotification","E-Mail-Versand","failure"))))
     val digest = config.str("digest").let { if(it.isBlank()) emptyMap() else mapOf("digest" to it) }
     fun edit(title: String, inputs: List<Input>) {
         add(Action(title,"$b/config","PUT",digest,inputs))
@@ -95,7 +97,7 @@ fun Action.params(values: Map<String,String>, config: JSONObject): Map<String,St
         result[slot]=values.getValue("_value")
     }
     require(inputs.isEmpty() || result!=fixed) { "Keine Werte eingegeben" }
-    return result
+    return if(path.endsWith("/vzdump")) backupOptions(result) else result
 }
 
 fun taskPath(result: Any?): String? {

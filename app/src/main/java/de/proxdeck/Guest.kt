@@ -101,9 +101,10 @@ import androidx.compose.ui.graphics.Color
                     2 -> {
                         Panel {
                             Heading("Datensicherung")
-                            OptionRow("Backup erstellen","Wiederherstellung über Inventar → Storage") {choose("/nodes/${r.node.segment()}/vzdump")}
+                            OptionRow("Backup erstellen","Ziel, Modus, Kompression und Benachrichtigung") {choose("/nodes/${r.node.segment()}/vzdump")}
                             OptionRow("Snapshot erstellen") {choose("$b/snapshot")}
                         }
+                        BackupBrowser(d,r)
                         Panel {
                             Heading("Snapshots")
                             if(snapshots.isEmpty()) Muted("Keine sichtbaren Snapshots")

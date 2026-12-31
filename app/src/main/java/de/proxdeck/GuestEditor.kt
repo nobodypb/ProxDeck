@@ -118,7 +118,7 @@ internal fun updateProperty(original:String,key:String,value:String):String {
             if(review) {
                 Panel {
                     Text(a.title)
-                    (if(editing) changed else a.inputs).forEach { f ->
+                    (if(editing) changed else a.inputs.filterNot {it.key=="mailnotification" && fields["mailto"].isNullOrBlank()}).forEach { f ->
                         val before=f.initial.ifBlank {"Standard"}
                         val next=fields[f.key].orEmpty()
                         Muted(f.label)
@@ -151,7 +151,25 @@ internal fun updateProperty(original:String,key:String,value:String):String {
                         Amount("Zusätzlich in GiB",v.removePrefix("+").removeSuffix("G"),false) {update("+${it}G")}
                         Muted("Der Speicherplatz wird dauerhaft erweitert.")
                     }
-                    f.key=="target" || f.key=="storage" || f.key=="mode" -> {
+                    f.key=="storage" && a.path.endsWith("/vzdump") -> {
+                        Field(f.label,v,update=update)
+                        Fetch(r.base,{backupStores(api,"/nodes/${r.node.segment()}")}) {stores->
+                            Choices(v,stores.associateWith {it},update)
+                            if(v !in stores) Muted("Kein aktiver Backup-Speicher mit diesem Namen sichtbar.")
+                        }
+                    }
+                    f.key=="compress" -> {
+                        Muted(f.label)
+                        Choices(v,mapOf("zstd" to "Zstd","gzip" to "Gzip","lzo" to "LZO","0" to "Aus"),update)
+                    }
+                    f.key=="mailnotification" -> if(!fields["mailto"].isNullOrBlank()) {
+                        Choices(v,mapOf("failure" to "Bei Fehler","always" to "Immer"),update)
+                    }
+                    f.key=="mode" -> {
+                        Choices(v,mapOf("snapshot" to "Snapshot","suspend" to "Pause","stop" to "Stopp"),update)
+                        if(v!="snapshot") WarningLine("Der Gast wird für das Backup unterbrochen.")
+                    }
+                    f.key=="target" || f.key=="storage" -> {
                         val options=when(f.key) {
                             "target" -> d.resources.filter {it.kind=="node" && it.node!=r.node && it.str("status")=="online"}.map {it.node}
                             "storage" -> d.resources.filter {it.kind=="storage" && it.node==r.node}.map {it.str("storage")}

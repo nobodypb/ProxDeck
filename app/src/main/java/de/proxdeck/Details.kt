@@ -160,14 +160,10 @@ import org.json.*
                     Text(vol)
                     Muted("%.2f GiB".format(item.optDouble("size",0.0)/1073741824))
                     if (item.str("content")=="backup") {
-                        val lxc=isContainerBackup(item)
                         OutlinedButton({
-                            val node="/nodes/${r.node.segment()}"
-                            action=Action("Als neuen Gast wiederherstellen",if(lxc) "$node/lxc" else "$node/qemu",
-                                fixed=if(lxc) mapOf("restore" to "1","ostemplate" to vol) else mapOf("archive" to vol),
-                                inputs=listOf(Input("vmid","Freie ID"),Input("storage","Ziel-Storage")),target=vol)
+                            action=restoreAction(item,"/nodes/${r.node.segment()}")
                         }) {Text("Wiederherstellen")}
-                        TextButton({action=Action("Backup löschen","$b/content/${vol.segment()}","DELETE",target=vol)}) {Text("Löschen")}
+                        if(!item.flag("protected")) TextButton({action=Action("Backup löschen","$b/content/${vol.segment()}","DELETE",target=vol)}) {Text("Löschen")}
                     }
                 }
             }
@@ -181,17 +177,54 @@ import org.json.*
     val direct=d.showTask
     var selected by remember(direct) { mutableStateOf<JSONObject?>(null) }
     val time=remember {java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)}
+    val api=checkNotNull(d.api)
+    val nodes=d.resources.filter {it.kind=="node" && it.str("status")=="online"}.map {it.node}.sorted()
+    var filter by remember {mutableStateOf<TaskFilter?>(null)}
+    var show by remember {mutableStateOf(false)}
+    var limit by remember(filter) {mutableIntStateOf(100)}
+    var revision by remember {mutableIntStateOf(0)}
+    var filtered by remember(filter,limit) {mutableStateOf(listOf<JSONObject>())}
+    var errors by remember(filter) {mutableStateOf("")}
+    var loading by remember {mutableStateOf(false)}
+    var more by remember(filter) {mutableStateOf(false)}
+    if(show) FilterDialog(nodes,filter,{filter=it;show=false;d.runningOnly=false;revision++}) {show=false}
+    LaunchedEffect(filter,nodes,limit,d.taskRevision,revision) {
+        loading=false
+        val f=filter ?: return@LaunchedEffect
+        val targets=if(f.node.isEmpty()) nodes else listOf(f.node)
+        loading=true
+        errors=""
+        val problems=mutableListOf<String>()
+        val rows=mutableListOf<JSONObject>()
+        more=false
+        if(targets.isEmpty()) problems.add("Keine Online-Knoten sichtbar")
+        for(n in targets) {
+            try {
+                val part=api.request("/nodes/${n.segment()}/tasks",fields=f.params(limit)).rows()
+                rows.addAll(part)
+                if(part.size>=limit) more=true
+            } catch(e:CancellationException) {throw e}
+            catch(e:Exception) {problems.add("$n · ${e.message}")}
+        }
+        filtered=rows.distinctBy {it.str("upid")}.sortedByDescending {it.optLong("starttime")}
+        errors=problems.joinToString("\n")
+        loading=false
+    }
     val runningOnly=d.runningOnly
     val runningTasks=d.tasks.filterNot {it.has("endtime")}
-    val tasks=if(runningOnly) runningTasks else d.tasks
+    val tasks=if(filter!=null) filtered else if(runningOnly) runningTasks else d.tasks
     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max=840.dp).fillMaxSize(),contentPadding=PaddingValues(horizontal=14.dp,vertical=6.dp)) {
             item {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                     Heading("Aufgaben")
-                    if(!d.tasksRestricted) FilterChip(runningOnly,{d.runningOnly=!runningOnly},{Text("Laufend · ${runningTasks.size}")})
+                    TextButton({show=true}) {Text(if(filter==null)"Filter" else "Filter aktiv")}
+                    if(filter!=null) TextButton({revision++},enabled=!loading) {Text("Neu laden")}
+                    else if(!d.tasksRestricted) FilterChip(runningOnly,{d.runningOnly=!runningOnly},{Text("Laufend · ${runningTasks.size}")})
                 }
-                if(d.tasksRestricted) Muted("Keine Berechtigung für die Aufgabenliste")
+                if(loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else if(filter!=null && errors.isNotEmpty()) WarningLine(errors)
+                else if(filter==null && d.tasksRestricted) Muted("Keine Berechtigung für die Aufgabenliste")
                 else if(tasks.isEmpty()) Muted(if(runningOnly)"Keine laufenden Aufgaben" else "Keine Aufgaben vorhanden")
             }
             items(tasks) { task ->
@@ -203,7 +236,7 @@ import org.json.*
                     .padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end=6.dp)) {
                         Text(title,maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold)
-                        Muted("${task.node} · $detail")
+                        Muted("${task.node} · $detail · ${task.str("user")}")
                         if(!active && status.isNotBlank() && status!="OK")
                             Text(status,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
                     }
@@ -218,6 +251,7 @@ import org.json.*
                 }
                 HorizontalDivider()
             }
+            if(filter!=null && more && !loading) item {TextButton({limit+=100}) {Text("Weitere Aufgaben laden")}}
         }
     }
     (direct ?: selected?.let { "/nodes/${it.node.segment()}/tasks/${it.str("upid").segment()}" })?.let { path ->
