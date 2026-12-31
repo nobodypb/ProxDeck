@@ -27,6 +27,7 @@ class MainActivity: ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Diagnostics.event("APP foreground")
+        deck.updates.check()
     }
     override fun onStop() {
         Diagnostics.event("APP background")
@@ -58,6 +59,7 @@ class MainActivity: ComponentActivity() {
                             else -> ApplicationView(deck)
                         }
                         LogExport(deck)
+                        if(deck.initialized && !deck.locked)UpdateDialog(deck.updates)
                         if (deck.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if (deck.message.isNotBlank() && !deck.locked) AlertDialog(
                             onDismissRequest={deck.message=""},text={Text(deck.message)},
@@ -136,11 +138,13 @@ class MainActivity: ComponentActivity() {
         Row(verticalAlignment=Alignment.CenterVertically) {
             Image(painterResource(R.drawable.logo),null,Modifier.size(48.dp))
             Spacer(Modifier.width(10.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text("ProxDeck",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
                 Muted("Proxmox Virtual Environment")
             }
+            TextButton({d.updates.open=true}) {Text("Updates")}
         }
+        UpdateHint(d.updates)
         if (d.profiles.isNotEmpty()) Strip {
             d.profiles.forEach { p ->
                 FilterChip(address == p.address && user == p.user,{
@@ -229,6 +233,7 @@ class MainActivity: ComponentActivity() {
     }
     Column(Modifier.fillMaxSize()) {
         if (!typing && !inShell) TopBar(d,r,outdated)
+        if (!typing && d.page==0 && r==null)UpdateHint(d.updates)
         if (d.notice.isNotBlank() && !typing && !full) {
             val current=d.notice
             val path=d.noticePath
@@ -289,7 +294,12 @@ fun JSONObject.title() = when {
         Heading("Einstellungen")
         Muted("ProxDeck ${BuildConfig.VERSION_NAME}")
     }
-    Panel { ThresholdLink(d) }
+    Panel {
+        OptionRow("App-Updates",d.updates.release?.let {"Version ${it.version} verfügbar"}
+            ?: if(d.updates.automatic)"Tägliche Prüfung über GitHub" else "Manuell prüfen") {d.updates.open=true}
+        HorizontalDivider()
+        ThresholdLink(d)
+    }
     ConnectionSettings(d)
     WatchSettings(d)
     Panel {

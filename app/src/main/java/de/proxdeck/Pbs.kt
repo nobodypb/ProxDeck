@@ -87,6 +87,7 @@ private fun moment(seconds:Long)=if(seconds<=0)"—" else
     Sheet {
         TextButton(::back,enabled=!d.busy){Text("← Proxmox VE")}
         Heading("Proxmox Backup Server")
+        UpdateHint(d.updates)
         if(servers.isNotEmpty())Choices(server.toString(),servers.associateWith {it.removePrefix("https://").trimEnd('/')}) {
             if(!d.busy) {address=it;user=profiles.getJSONObject(it).str("user");password="";otp="";d.review=null}
         }
@@ -139,6 +140,7 @@ private fun moment(seconds:Long)=if(seconds<=0)"—" else
             TextButton({refresh++},enabled=!d.busy){Text("Aktualisieren")}
         }
         Muted("PBS · ${api.host.host} · ${api.user}")
+        if(p==null && task.isBlank())UpdateHint(d.updates)
         if(p==null && task.isBlank())Choices(tab,mapOf("stores" to "Datastores","jobs" to "Jobs","tasks" to "Tasks")){tab=it}
         key(p,task,tab,refresh) {
             Sheet {

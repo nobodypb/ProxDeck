@@ -2,7 +2,7 @@
 
 Verwalte **Proxmox VE** vom Smartphone aus. Prüfe den Clusterzustand, ändere die Hardware von VMs und Containern oder öffne eine Shell. Für **Proxmox Backup Server** gibt es einen eigenen Zugang.
 
-**[APK herunterladen](https://github.com/nobodypb/ProxDeck/releases/latest)** · [Erste Schritte](docs/ERSTE-SCHRITTE.md) · [Alle Funktionen](docs/FUNKTIONEN.md)
+**[APK herunterladen](https://github.com/nobodypb/ProxDeck/releases/latest)** · [Erste Schritte](docs/ERSTE-SCHRITTE.md) · [App aktualisieren](docs/ERSTE-SCHRITTE.md#proxdeck-aktualisieren) · [Alle Funktionen](docs/FUNKTIONEN.md)
 
 | Cluster im Blick | Hardware ändern | Backups und Snapshots |
 |:---:|:---:|:---:|

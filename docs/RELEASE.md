@@ -44,14 +44,18 @@ In `app/build.gradle` die `versionCode` erhöhen und `versionName` im Format `X.
 
 Der Workflow erzeugt fünf APKs, ein ARM64-ZIP mit zusätzlichen Teilstücken, ein Quellcodearchiv und eine SHA-256-Liste. Bei einem Fehler kann der Lauf für denselben Tag erneut gestartet werden. Ein bereits veröffentlichtes Release wird nicht überschrieben.
 
+## Kompatibilität mit der Updateprüfung
+
+Die App liest `https://api.github.com/repos/nobodypb/ProxDeck/releases/latest` und erwartet stabile Tags im Format `vX.Y.Z`. Die APKs heißen `ProxDeck-X.Y.Z-<ABI>.apk`. GitHub muss Dateigröße und SHA-256-Digest für das jeweilige Asset ausliefern. Für eine Installation müssen App-ID und Signatur übereinstimmen und der Versionscode steigen. Die Debug-Variante verwendet eine andere App-ID und installiert keine Release-APKs.
+
 ## Download prüfen
 
-Für das komplette Release die Dateien in dasselbe Verzeichnis laden und `sha256sum -c ProxDeck-1.9.1-SHA256.txt` ausführen. Für eine einzelne APK deren SHA-256-Wert mit der passenden Zeile vergleichen. Bei begrenzter Downloadgröße alle Teile `.001`, `.002` usw. nebeneinander speichern und mit 7-Zip den ersten Teil öffnen. Alternativ unter Linux zusammensetzen.
+Für das komplette Release die Dateien in dasselbe Verzeichnis laden und `sha256sum -c ProxDeck-1.10.0-SHA256.txt` ausführen. Für eine einzelne APK deren SHA-256-Wert mit der passenden Zeile vergleichen. Bei begrenzter Downloadgröße alle Teile `.001`, `.002` usw. nebeneinander speichern und mit 7-Zip den ersten Teil öffnen. Alternativ unter Linux zusammensetzen.
 
 ```bash
-cat ProxDeck-1.9.1-ARM64.zip.[0-9][0-9][0-9] > ProxDeck-1.9.1-ARM64.zip
-unzip ProxDeck-1.9.1-ARM64.zip
-apksigner verify --print-certs ProxDeck-1.9.1-arm64-v8a.apk
+cat ProxDeck-1.10.0-ARM64.zip.[0-9][0-9][0-9] > ProxDeck-1.10.0-ARM64.zip
+unzip ProxDeck-1.10.0-ARM64.zip
+apksigner verify --print-certs ProxDeck-1.10.0-arm64-v8a.apk
 ```
 
 Der SHA-256-Fingerabdruck des **Android-Signierzertifikats** lautet `40fc0192d870b20e4522aad411f8796494976de55a23a61f94a319963fc49a43`. Für die Verbindung zum Proxmox-Server zählt dessen eigenes TLS-Zertifikat.

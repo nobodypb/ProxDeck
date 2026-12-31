@@ -35,6 +35,7 @@ data class Profile(val address: String, val user: String)
 data class Web(val url: String, val title: String)
 
 class Deck(val app: Application): AndroidViewModel(app) {
+    internal val updates=AppUpdates(app,viewModelScope)
     var logOpen by mutableStateOf(false)
     var exportSnapshot: String? = null
     private val networkEvents = NetworkEvents()
