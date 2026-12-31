@@ -127,7 +127,7 @@ import org.json.*
             if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
         }
         if (r.kind=="node") {
-            NodeStatus(api,r,reload,d.thresholds.get(r.str("id"),Metric.WEAR))
+            NodeStatus(api,r,reload,d.thresholds.get(r.str("id"),Metric.WEAR),d)
             Pools(d,r)
             NetworkPanel(d,r)
             FirewallPanel(d,r)

@@ -37,13 +37,12 @@ import java.text.DateFormat
     val h=d.health
     val first=h.findings.firstOrNull()
     val pending=h.sampled==null || outdated
-    val level=first?.level ?: if(pending) Severity.UNKNOWN else null
+    val level=first?.level ?: if(pending || h.hiddenCount>0) Severity.UNKNOWN else null
     val color=healthColor(level)
     val title=when {
         outdated -> "Stand veraltet"
         h.sampled==null -> "Status wird geladen …"
-        first==null -> "Keine Auffälligkeiten"
-        else -> h.summary
+        else -> h.watchSummary()
     }
     Row(Modifier.fillMaxWidth().background(color.copy(alpha=.11f),RoundedCornerShape(12.dp))
         .clickable(onClickLabel="Systemzustand öffnen"){d.healthOpen=true}
@@ -91,12 +90,13 @@ import java.text.DateFormat
                 if(outdated) WarningLine(d.warning.ifBlank {"Stand veraltet · Seit mindestens 30 Sekunden keine neuen Daten"})
                 Text(when {
                     h.sampled==null -> if(outdated)"Keine aktuellen Daten" else "Status wird geladen …"
-                    h.findings.isNotEmpty() -> h.summary
+                    h.findings.isNotEmpty() -> h.watchSummary()
                     outdated -> "Keine aktuellen Daten"
-                    else -> "Keine Auffälligkeiten"
+                    else -> h.watchSummary()
                 },style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                 h.wallTime?.let {Muted("Stand ${date.format(java.util.Date(it))} · Sichtbare Ressourcen")}
             }
+            item { IgnoredList(d) }
             listOf("Ressourcen und Cluster" to sections.first,"Letzte Tasks · 24 Stunden" to sections.second).forEach { (name,list) ->
                 if(list.isNotEmpty()) item {Heading(name)}
                 items(list) {item->
@@ -107,7 +107,7 @@ import java.text.DateFormat
                         log!=null -> {{ d.healthOpen=false;d.selected=null;d.page=3;d.runningOnly=false;d.showTask=log }}
                         else -> null
                     }
-                    Panel {HealthRow(item,open)}
+                    Panel {AlertRow(d,item,open)}
                 }
             }
             item {
@@ -118,6 +118,44 @@ import java.text.DateFormat
                     Muted("Nur sichtbare, zuletzt gemeldete Tasks der letzten 24 Stunden. Ein fehlgeschlagener Task bleibt auch nach einem erfolgreichen neuen Versuch in der Liste.")
                     Muted("SMART und SSD-Verschleiß werden beim Öffnen unter Knoten → Laufwerke & SMART geprüft.")
                 }
+            }
+        }
+    }
+}
+
+@Composable internal fun AlertRow(d:Deck,item:Finding,open:(()->Unit)?=null) {
+    val rule=item.ignoreRule()
+    var confirm by remember(rule.key) {mutableStateOf(false)}
+    if(d.ignored.any {it.key==rule.key && it.active(System.currentTimeMillis())})return
+    HealthRow(item,open)
+    TextButton({confirm=true}) { Text("Meldung ignorieren") }
+    if(confirm)AlertDialog(onDismissRequest={confirm=false},
+        title={Text("${item.level.label} ignorieren?")},
+        text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Heading(item.title)
+            Text(if(rule.until!=0L)"Nur dieser Task wird ausgeblendet. Neue Tasks werden weiter gemeldet."
+                else "Diese Meldung bleibt in diesem Profil auch bei geänderten Messwerten ausgeblendet. Andere Schweregrade werden weiterhin gemeldet.")
+            Text("Gilt für App, Widget und Hintergrundprüfung. Unter „Systemzustand“ kannst du die Meldung wieder aktivieren.")
+        }},
+        confirmButton={TextButton({confirm=false;d.changeIgnore(rule,true)}){Text("Ignorieren")}},
+        dismissButton={TextButton({confirm=false}){Text("Abbrechen")}})
+}
+
+@Composable internal fun IgnoredList(d:Deck) {
+    val now=System.currentTimeMillis()
+    val rules=d.ignored.filter {it.active(now)}
+    if(rules.isEmpty())return
+    var show by remember {mutableStateOf(false)}
+    OptionRow("Ignorierte Meldungen · ${rules.size}",if(show)"Einklappen" else "Anzeigen und wieder aktivieren") {show=!show}
+    if(show) {
+        Muted("Die Titel zeigen die Werte beim Ignorieren. Nur die angegebene Stufe ist stumm.")
+        rules.forEach {rule->
+            HorizontalDivider()
+            Text(rule.label,style=MaterialTheme.typography.bodyMedium)
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Muted(rule.level.label)
+                Spacer(Modifier.weight(1f))
+                TextButton({d.changeIgnore(rule,false)}) {Text("Wieder aktivieren")}
             }
         }
     }

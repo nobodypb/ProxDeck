@@ -131,11 +131,11 @@ internal fun spaceFindings(r:JSONObject,result:SpaceResult,thresholds:Thresholds
     val limits=thresholds.get(id,Metric.DISK)
     if(limits.warning==null && limits.critical==null)return emptyList()
     val name=r.typeLabel()+" "+r.title()
-    if(result.volumes.isEmpty())return listOf(Finding(Severity.UNKNOWN,"$name · Speicherplatz ungeklärt",result.note,id))
+    if(result.volumes.isEmpty())return listOf(Finding(Severity.UNKNOWN,"$name · Speicherplatz ungeklärt",result.note,id,condition=alertKey("measurement",result.note)))
     return result.volumes.mapNotNull {fs->
         val level=limits.level(fs.fraction) ?: return@mapNotNull null
         Finding(level,"$name · ${fs.mount} · %.1f %% belegt".format(fs.fraction*100),
-            "${sizeText(fs.free.toDouble())} frei von ${sizeText(fs.total.toDouble())}. Belegung prüfen.",id)
+            "${sizeText(fs.free.toDouble())} frei von ${sizeText(fs.total.toDouble())}. Belegung prüfen.",id,condition=if(r.kind=="lxc")"disk" else alertKey("mount",fs.mount))
     }
 }
 

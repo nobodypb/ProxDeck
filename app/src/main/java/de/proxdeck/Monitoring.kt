@@ -167,7 +167,7 @@ internal fun pointIndex(times:List<Long>,fraction:Float):Int {
     }
 }
 
-@Composable internal fun NodeStatus(api:Api,r:JSONObject,revision:Int,wear:Limits=Metric.WEAR.defaults) {
+@Composable internal fun NodeStatus(api:Api,r:JSONObject,revision:Int,wear:Limits=Metric.WEAR.defaults,deck:Deck?=null) {
     val b=r.base
     Panel {
         Heading("System")
@@ -200,13 +200,13 @@ internal fun pointIndex(times:List<Long>,fraction:Float):Int {
                 var smart by remember(path) {mutableStateOf(false)}
                 HorizontalDivider()
                 OptionRow(path+" · "+disk.str("health"),disk.str("model")+" · "+sizeText(disk.optDouble("size"))) {smart=!smart}
-                diskFindings(disk,wear).forEach { HealthRow(it) }
+                diskAlerts(r,disk,wear).forEach { if(deck==null) HealthRow(it) else AlertRow(deck,it) }
                 Fact("Seriennummer",disk.str("serial"))
                 ssdWear(disk)?.let {Fact("SSD-Verschleiß",java.text.NumberFormat.getPercentInstance().apply {maximumFractionDigits=2}.format(it/100.0))}
                 if(smart) Fetch(path to revision,{api.request("$b/disks/smart",fields=mapOf("disk" to path)) as JSONObject}) {data->
                     Fact("SMART",data.str("health"))
                     (sensorTemperature(data) ?: sensorTemperature(disk))?.let {Fact("Temperatur","%.1f °C".format(it))}
-                    if(data.str("health")!=disk.str("health")) diskFindings(data,wear).forEach { HealthRow(it) }
+                    if(data.str("health")!=disk.str("health")) diskAlerts(r,disk,wear,data).forEach { if(deck==null) HealthRow(it) else AlertRow(deck,it) }
                     data.optJSONArray("attributes").rows().forEach { Fact(it.str("name"),it.str("raw").ifBlank {it.str("value")}) }
                     if(data.str("text").isNotBlank()) Text(data.str("text"),Modifier.horizontalScroll(rememberScrollState()),fontSize=12.sp,fontFamily=FontFamily.Monospace)
                 }

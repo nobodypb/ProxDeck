@@ -28,8 +28,8 @@ internal fun Context.watchConfig(key:String="auth")=runCatching {watchPrefs().ge
 private const val WATCH=1812
 internal fun Context.clearLegacyReadings() {
     val prefs=watchPrefs()
-    if(prefs.getInt("measurements",0)<181) {
-        prefs.edit().remove("result").remove("sent").putInt("measurements",181).apply()
+    if(prefs.getInt("measurements",0)<191) {
+        prefs.edit().remove("result").remove("sent").putInt("measurements",191).apply()
         getSystemService(NotificationManager::class.java).cancel(WATCH)
         updateWidget()
     }
@@ -58,13 +58,14 @@ internal suspend fun checkBackups(api:Api,resources:List<JSONObject>,o:JSONObjec
     val guests=resources.filter {it.guest && !it.flag("template") && (wanted.isEmpty() || it.str("vmid") in wanted)}
     val result=mutableListOf<Finding>()
     if(guests.isEmpty() || wanted.any {id->guests.none {it.str("vmid")==id}})
-        result+=Finding(Severity.UNKNOWN,"Backup-Ziele unvollständig","Gast-IDs und Leserechte prüfen.")
+        result+=Finding(Severity.UNKNOWN,"Backup-Ziele unvollständig","Gast-IDs und Leserechte prüfen.",condition=alertKey("targets",store,o.str("ids")))
     for((node,group) in guests.groupBy {it.node}) {
         try {
             val rows=api.request("/nodes/${node.segment()}/storage/${store.segment()}/content",fields=mapOf("content" to "backup")).rows()
-            result+=group.mapNotNull {backupIssue(it,rows,o.getInt("hours"),System.currentTimeMillis()/1000)}
+            result+=group.mapNotNull {backupIssue(it,rows,o.getInt("hours"),System.currentTimeMillis()/1000)?.copy(
+                condition=alertKey("backup",store))}
         } catch(e:CancellationException){throw e}
-        catch(e:Exception){result+=Finding(Severity.UNKNOWN,"$node · Backup-Status unbekannt","Storage $store · ${failureType(e)}")}
+        catch(e:Exception){result+=Finding(Severity.UNKNOWN,"$node · Backup-Status unbekannt","Storage $store · ${failureType(e)}",condition=alertKey("backup-read",store,node,failureType(e)))}
     }
     return result
 }
@@ -87,22 +88,39 @@ private suspend fun scan(api:Api,o:JSONObject):Health {
     for(r in targets)extra+=spaceFindings(r,measurements.getValue(r.base),thresholds)
     if(o.optBoolean("smart")) for(node in resources.filter { it.kind=="node" && it.str("status")=="online" }) {
         try {
-            for(disk in api.request(node.base+"/disks/list").rows()) extra+=diskFindings(disk,thresholds.get(node.str("id"),Metric.WEAR)).map {
-                it.copy(title="${node.node} · ${disk.str("devpath")} · ${it.title}",resource=node.str("id"))
-            }
+            for(disk in api.request(node.base+"/disks/list").rows()) extra+=diskAlerts(
+                node,disk,thresholds.get(node.str("id"),Metric.WEAR))
         } catch(e:CancellationException){throw e}
-        catch(e:Exception){extra+=Finding(Severity.UNKNOWN,"${node.node} · SMART fehlt",failureType(e))}
+        catch(e:Exception){extra+=Finding(Severity.UNKNOWN,"${node.node} · SMART fehlt",failureType(e),node.str("id"),condition=alertKey("smart-read",failureType(e)))}
     }
     return health.copy(findings=(health.findings+extra).sortedBy {it.level})
 }
 
-private fun Context.storeResult(health:Health) {
+// Keep the raw report encrypted so restoring a rule can show the previous
+// result immediately. Never change its timestamp merely because a rule changed.
+private fun Context.storeResult(raw:Health,time:Long=System.currentTimeMillis()):Health {
     clearLegacyReadings()
-    val findings=health.findings
-    val summary=health.summary.ifBlank {"Keine Auffälligkeiten"}
-    watchPrefs().edit().putString("result",encrypted(JSONObject().put("summary",summary)
-        .put("time",System.currentTimeMillis()).put("rows",JSONArray(findings.take(40).map {it.title+" · "+it.detail})).toString())).apply()
+    val shown=raw.filtered(decodeIgnored(watchConfig()?.optJSONArray("ignored")))
+    val report=JSONObject().put("summary",shown.watchSummary()).put("time",time)
+        .put("findings",reportRows(raw.findings))
+    watchPrefs().edit().putString("result",encrypted(report.toString())).apply()
     updateWidget()
+    return shown
+}
+
+internal fun Context.applyWatchRules(scope:String,rules:List<IgnoredAlert>) {
+    val config=watchConfig() ?: return
+    if(profileScope(config.str("primary").ifEmpty {config.str("url")},config.str("owner"))!=scope)return
+    val report=watchConfig("result")
+    val raw=report?.let {reportHealth(it)}
+    val before=raw?.filtered(decodeIgnored(config.optJSONArray("ignored")))
+    config.put("ignored",encodeIgnored(rules))
+    watchPrefs().edit().putString("auth",encrypted(config.toString())).apply()
+    if(raw!=null && before!=raw.filtered(rules)) {
+        storeResult(raw,report.getLong("time"))
+        getSystemService(NotificationManager::class.java).cancel(WATCH)
+        watchPrefs().edit().remove("sent").apply()
+    }
 }
 
 class HealthService:JobService() {
@@ -114,7 +132,7 @@ class HealthService:JobService() {
                 val api=Api(origin(o.getString("url")),o.getString("id"),fingerprint=o.getString("pin"))
                 val health=try {api.setToken(o.getString("secret"));scan(api,o)}
                 catch(e:CancellationException){throw e}
-                catch(e:Exception){Health(listOf(Finding(Severity.UNKNOWN,"Abruf fehlgeschlagen",failureType(e))))}
+                catch(e:Exception){Health(listOf(Finding(Severity.UNKNOWN,"Abruf fehlgeschlagen",failureType(e),condition=alertKey("scan",failureType(e)))))}
                 finally {api.close()}
                 withContext(Dispatchers.Main) {
                     if(watchConfig()?.str("revision")==o.str("revision")) publish(o,health)
@@ -125,11 +143,16 @@ class HealthService:JobService() {
     }
     override fun onStopJob(params:JobParameters):Boolean {running?.cancel();return false}
     @Suppress("MissingPermission")
-    private fun publish(o:JSONObject,health:Health) {
+    private fun publish(o:JSONObject,raw:Health) {
         val prefs=watchPrefs()
+        val health=storeResult(raw)
         val findings=health.findings
-        val summary=health.summary.ifBlank {"Keine Auffälligkeiten"}
-        storeResult(health)
+        val summary=health.watchSummary()
+        if(findings.isEmpty() && health.hiddenCount>0) {
+            getSystemService(NotificationManager::class.java).cancel(WATCH)
+            prefs.edit().remove("sent").apply()
+            return
+        }
         if(findings.none {it.level==Severity.CRITICAL} && quiet(LocalTime.now().hour,o.getInt("from"),o.getInt("to"))) return
         val signature=findings.map {it.level.name+it.title.replace(Regex("[0-9]+[.,][0-9]+ %"),"%")}.sorted().joinToString("|").hashCode()
         if(signature==prefs.getInt("sent",0)) return
@@ -193,8 +216,10 @@ class HealthService:JobService() {
                 result?.let {res->
                     Muted(java.util.Date(res.getLong("time")).toString())
                     Heading(res.str("summary"))
-                    val rows=res.getJSONArray("rows")
-                    repeat(rows.length()){Muted(rows.getString(it))}
+                    val findings=reportHealth(res).filtered(d.ignored).findings
+                    for(item in findings.take(40)) AlertRow(d,item)
+                    if(findings.size>40)Muted("Weitere Meldungen: ${findings.size-40}")
+                    IgnoredList(d)
                 } ?: Muted("Erste Prüfung steht aus.")
             }
             OutlinedButton({context.stopWatch();saved=null;secret="";show=false}) {Text("Abschalten und Token löschen")}
@@ -227,7 +252,7 @@ class HealthService:JobService() {
                 val o=JSONObject().put("primary",d.primary).put("url",api.host.toString()).put("pin",pin).put("owner",api.user)
                     .put("id",id).put("secret",key).put("from",from.toInt()).put("to",to.toInt()).put("store",store)
                     .put("hours",hours.toIntOrNull() ?: 36).put("ids",ids).put("smart",smart).put("revision",java.util.UUID.randomUUID().toString())
-                    .put("limits",encodeThresholds(mapOf("watch" to d.thresholds)))
+                    .put("limits",encodeThresholds(mapOf("watch" to d.thresholds))).put("ignored",encodeIgnored(d.ignored))
                 val auth=encrypted(o.toString())
                 val job=JobInfo.Builder(WATCH,ComponentName(context,HealthService::class.java))
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(900000L).setPersisted(true).build()

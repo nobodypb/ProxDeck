@@ -73,9 +73,11 @@ class Deck(val app: Application): AndroidViewModel(app) {
         profiles = profiles - p
         val server = origin(p.address)
         if(app.watchConfig()?.str("owner")==p.user) app.stopWatch(server.toString())
-        if(profiles.none {origin(it.address)==server && it.user==p.user})
-            profilesLimits=profilesLimits-profileScope(server.toString(),p.user)
         val key=profileScope(server.toString(),p.user)
+        if(profiles.none {origin(it.address)==server && it.user==p.user}) {
+            profilesLimits=profilesLimits-key
+            ignoredProfiles=ignoredProfiles-key
+        }
         app.watchCache(key,null)
         cacheProfiles=cacheProfiles-key
         alternates=alternates.filterNot {(k,v)->k==key || (v==server.toString() && profiles.any {it.user==p.user && profileScope(origin(it.address).toString(),p.user)==k})}
@@ -132,7 +134,23 @@ class Deck(val app: Application): AndroidViewModel(app) {
         save()
     }
     private val tracker=HealthTracker()
-    internal var health by mutableStateOf(Health())
+    private var ignoredProfiles by mutableStateOf(emptyMap<String,List<IgnoredAlert>>())
+    private var rawHealth by mutableStateOf(Health())
+    internal val ignored get()=if(api==null) emptyList() else ignoredProfiles[scope()].orEmpty()
+    internal var health:Health
+        get()=rawHealth.filtered(ignored)
+        set(value) {rawHealth=value}
+    internal fun changeIgnore(rule:IgnoredAlert,ignore:Boolean) {
+        val key=scope()
+        val now=System.currentTimeMillis()
+        val rules=ignored.filter {it.key!=rule.key && it.active(now)}+
+            if(ignore && rule.active(now))listOf(rule) else emptyList()
+        try {
+            app.applyWatchRules(key,rules)
+            ignoredProfiles=if(rules.isEmpty())ignoredProfiles-key else ignoredProfiles+(key to rules)
+            save()
+        } catch(e:Exception) { message="Meldungsregeln konnten nicht gespeichert werden." }
+    }
     internal var healthOpen by mutableStateOf(false)
     var warning by mutableStateOf("")
     var busy by mutableStateOf(false)
@@ -164,6 +182,9 @@ class Deck(val app: Application): AndroidViewModel(app) {
                     json.optJSONObject("pins")?.let { stored ->
                         pins = stored.keys().asSequence().associateWith { stored.getString(it) }
                     }
+                    json.optJSONObject("ignored")?.let {o->
+                        ignoredProfiles=o.keys().asSequence().associateWith {decodeIgnored(o.optJSONArray(it))}
+                    }
                     profilesLimits=decodeThresholds(json.optJSONObject("limits"))
                     theme = json.getString("theme")
                     lock = json.getBoolean("lock")
@@ -190,6 +211,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
         val json = JSONObject().put("pins",JSONObject(pins)).put("theme",theme).put("lock",lock)
             .put("profiles",JSONArray(profiles.map { JSONObject().put("address",it.address).put("user",it.user) }))
             .put("alternates",JSONObject(alternates)).put("vpn",JSONArray(preferVpn)).put("offline",JSONArray(cacheProfiles))
+            .put("ignored",JSONObject().apply {ignoredProfiles.forEach {(key,rules)->put(key,encodeIgnored(rules))}})
             .put("limits",encodeThresholds(profilesLimits)).put("modules",JSONArray(modules)).put("hidden",JSONArray(hiddenModules))
             .put("shellFontSp",shellSize).put("largeKeys",largeKeys)
             .put("keyOrder",JSONArray(keyOrder)).put("symbols",symbols).put("favorites",JSONArray(favorites)).put("snippets",JSONArray(snippets)).toString()

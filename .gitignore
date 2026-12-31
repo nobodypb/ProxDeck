@@ -6,3 +6,11 @@ local.properties
 *.jks
 *.keystore
 .signing/
+*.p12
+*.pem
+*.key
+*.aab
+*.apk
+.env
+.env.*
+dist/

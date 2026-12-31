@@ -8,14 +8,16 @@ internal enum class Severity(val label:String) {
 
 internal data class Finding(
     val level:Severity, val title:String, val detail:String,
-    val resource:String?=null, val log:String?=null
+    val resource:String?=null, val log:String?=null,
+    val condition:String="", val expires:Long=0
 )
 
 internal const val STALE_MS=30_000L
 internal data class Health(
     val findings:List<Finding> = emptyList(),
     val sampled:Long?=null,
-    val wallTime:Long?=null
+    val wallTime:Long?=null,
+    val hiddenCount:Int=0
 ) {
     val byResource=findings.filter { it.resource!=null }.groupBy { it.resource }
     fun stale(now:Long)=sampled!=null && now-sampled>=STALE_MS
@@ -75,8 +77,8 @@ internal class HealthTracker {
             if(!node && !storage && !r.guest) continue
             val id=r.str("id")
             val title=if(r.guest) "${r.typeLabel()} ${r.title()}" else r.title()
-            fun report(level:Severity,reason:String,detail:String) {
-                issues.add(Finding(level,"$title · $reason",detail,id))
+            fun report(level:Severity,reason:String,detail:String,condition:String=reason) {
+                issues.add(Finding(level,"$title · $reason",detail,id,condition=condition))
             }
             if(r.str("hastate")=="error") report(Severity.CRITICAL,"HA-Fehler","HA-Status und letzte Aktionen prüfen.")
             if(r.node in offline || r.flag("template")) continue
@@ -96,7 +98,7 @@ internal class HealthTracker {
                         if(disk!=null) thresholds.get(id,Metric.DISK).level(disk)?.let { severity ->
                             val label=if(node)"Systemdisk" else if(storage)"Storage" else "Root-Disk"
                             report(severity,
-                                "$label ${percent(disk)}","${sizeText(r.optDouble("maxdisk")-r.optDouble("disk"))} frei. Belegung prüfen und Speicher freigeben.")
+                                "$label ${percent(disk)}","${sizeText(r.optDouble("maxdisk")-r.optDouble("disk"))} frei. Belegung prüfen und Speicher freigeben.","disk")
                         }
                     }
                     if(storage) continue
@@ -117,7 +119,7 @@ internal class HealthTracker {
                         val warn=sustained(limits.warning,Severity.WARNING)
                         val critical=sustained(limits.critical,Severity.CRITICAL)
                         if(warn || critical) report(if(critical) Severity.CRITICAL else Severity.WARNING,
-                            "$metric ${percent(value)}","Mindestens drei Messwerte in Folge ab ${if(critical) limits.critical else limits.warning} %. Verlauf prüfen.")
+                            "$metric ${percent(value)}","Mindestens drei Messwerte in Folge ab ${if(critical) limits.critical else limits.warning} %. Verlauf prüfen.",metric.name)
                     }
                     load(Metric.CPU,r.optDouble("cpu").takeIf {it.isFinite() && it>=0})
                     load(Metric.RAM,r.ratio("mem"))
@@ -125,7 +127,8 @@ internal class HealthTracker {
             }
         }
         if(missing.isNotEmpty()) issues.add(Finding(Severity.UNKNOWN,"Daten unvollständig",
-            missing.take(5).joinToString(" · ")+if(missing.size>5)" und ${missing.size-5} weitere" else ""))
+            missing.take(5).joinToString(" · ")+if(missing.size>5)" und ${missing.size-5} weitere" else "",
+            condition=alertKey("missing",*missing.sorted().toTypedArray())))
         for(t in tasks.orEmpty().sortedByDescending {it.optLong("endtime")}) {
             val end=t.optLong("endtime")
             if(end<=0 || wallTime/1000-end !in 0L..86399L) continue
@@ -136,7 +139,8 @@ internal class HealthTracker {
             val target=listOf(t.node,t.str("id"),name).filter {it.isNotBlank()}.joinToString(" · ")
             val time=java.text.SimpleDateFormat("HH:mm",java.util.Locale.GERMANY).format(java.util.Date(end*1000))
             issues.add(Finding(Severity.WARNING,target+if(warning)" mit Warnung" else " fehlgeschlagen",
-                "$time Uhr · ${status.take(160)}",log=taskPath(t.str("upid"))))
+                "$time Uhr · ${status.take(160)}",log=taskPath(t.str("upid")),
+                condition=alertKey("task",t.str("upid"),end.toString(),target),expires=(end+86400)*1000))
         }
         last=elapsed
         streaks=next
@@ -159,5 +163,5 @@ internal fun diskFindings(disk:JSONObject,limits:Limits=Metric.WEAR.defaults):Li
     }
     val wear=ssdWear(disk) ?: return@buildList
     limits.level(wear/100)?.let { level -> add(Finding(level,
-        "SSD-Verschleiß ${percent(wear/100)}","Ersatz einplanen und Backup prüfen.")) }
+        "SSD-Verschleiß ${percent(wear/100)}","Ersatz einplanen und Backup prüfen.",condition="wear")) }
 }
