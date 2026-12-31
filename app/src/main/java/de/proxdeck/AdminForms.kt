@@ -20,7 +20,7 @@ internal data class FormField(val key:String,val label:String,val initial:String
     val choices:Values=emptyMap(),val secret:Boolean=false,val allowText:Boolean=false)
 internal data class AdminForm(val title:String,val subject:String,val path:String,val method:String,
     val fields:List<FormField> = emptyList(),val fixed:Values=emptyMap(),val warning:String="",
-    val token:Boolean=false,val validate:(Values)->Unit={},val before:suspend (Api,Values)->Unit={_,_->})
+    val token:Boolean=false,val clearFields:Boolean=false,val validate:(Values)->Unit={},val before:suspend (Api,Values)->Unit={_,_->})
 
 internal fun AdminForm.payload(values:Values):Values {
     val result=fixed.toMutableMap()
@@ -29,6 +29,11 @@ internal fun AdminForm.payload(values:Values):Values {
         require(v.isNotEmpty() || f.optional) {"${f.label} fehlt"}
         require(f.allowText || f.choices.isEmpty() || v in f.choices || (v.isEmpty() && f.optional)) {"${f.label} prüfen"}
         if(v.isNotEmpty() || f.initial.isNotBlank()) result[f.key]=v
+    }
+    if(clearFields) {
+        val removed=result.filterValues {it.isBlank()}.keys.toList()
+        removed.forEach {result.remove(it)}
+        if(removed.isNotEmpty()) result["delete"]=removed.joinToString(",")
     }
     validate(result)
     return result

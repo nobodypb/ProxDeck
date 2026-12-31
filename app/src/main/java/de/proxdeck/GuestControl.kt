@@ -73,9 +73,14 @@ internal fun pendingChanges(data:Any?)=data.rows().filter {
                 val key=row.str("key")
                 val next=if(row.optInt("delete")>0) "Entfernen" else row.str("pending")
                 val value=row.str("value").ifBlank {"Standard"}
-                OptionRow(key,"$value → $next") {
+                val changes=differences(key,Edit(value,next))
+                val label=changes.singleOrNull()?.first ?: key
+                val summary=changes.joinToString(" · ") {(name,old,new)->
+                    (if(changes.size>1) "$name " else "")+"$old → $new"
+                }
+                OptionRow(label,summary) {
                     undo=Action("Änderung zurücknehmen",r.base+"/config","PUT",
-                        mapOf("revert" to key,"digest" to config.str("digest")),target="$key · $next → $value")
+                        mapOf("revert" to key,"digest" to config.str("digest")),target="$label · Vorgemerkte Änderung verwerfen?\n$summary")
                 }
             }
         }

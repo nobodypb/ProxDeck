@@ -124,7 +124,11 @@ import org.json.*
             TextButton({reload++}) {Text("Aktualisieren")}
             if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
         }
-        if (r.kind=="node") NodeStatus(api,r,reload)
+        if (r.kind=="node") {
+            NodeStatus(api,r,reload)
+            NetworkPanel(d,r)
+            FirewallPanel(d,r)
+        }
         if (r.kind=="node") Panel {
             Heading("Aktionen")
             Button({wizard=true},Modifier.fillMaxWidth()) { Text("VM erstellen") }

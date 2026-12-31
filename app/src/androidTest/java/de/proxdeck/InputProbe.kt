@@ -16,11 +16,13 @@ import org.connectbot.terminal.*
 
 // Isolated device probe. No credentials, network or real terminal session.
 class InputProbe : Instrumentation() {
+    private var roadmap=false
     private var gallery=false
     private var picker=false
     private var zoom=false
     override fun onCreate(arguments:Bundle?) {
         super.onCreate(arguments)
+        roadmap=arguments?.getString("roadmap")=="true"
         gallery=arguments?.getString("gallery")=="true"
         picker=arguments?.getString("picker")=="true"
         zoom=arguments?.getString("zoom")=="true"
@@ -74,7 +76,7 @@ class InputProbe : Instrumentation() {
                     check(type and InputType.TYPE_MASK_VARIATION==variation)
                 }
             }
-            if(gallery || picker) renderExamples(activity,zoom,picker,out)
+            if(gallery || picker || roadmap) renderExamples(activity,zoom,picker,out,roadmap)
             finish(Activity.RESULT_OK,out)
         } catch(e:Throwable) {
             out.putString("failure",e.stackTraceToString().take(900))

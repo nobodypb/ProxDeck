@@ -53,9 +53,10 @@ internal fun differences(key:String,change:Edit):List<Triple<String,String,Strin
             return diff.map { Triple("$key · ${names[it]}",a[it] ?: "–",b[it] ?: "–") }
         }
     }
-    val name=mapOf("cores" to "CPU-Kerne","memory" to "RAM","onboot" to "Autostart","name" to "Name","hostname" to "Name")
+    val flags=optionsFor(true)+optionsFor(false)+("onboot" to "Autostart")
+    val name=flags+mapOf("cores" to "CPU-Kerne","memory" to "RAM","onboot" to "Autostart","name" to "Name","hostname" to "Name")
     fun display(s:String):String=when {
-        key=="onboot" -> if(s=="1") "An" else "Aus"
+        key in flags && s in listOf("0","1") -> if(s=="1") "An" else "Aus"
         s.isBlank() -> "–"
         key=="memory" -> ramText(s)
         else -> s

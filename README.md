@@ -1,6 +1,12 @@
 # ProxDeck für Android
 
-Lokaler Android-Client für Proxmox VE. Version 0.9.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+Lokaler Android-Client für Proxmox VE. Version 1.0.0, Android 10 oder neuer. Keine Cloud, kein zusätzlicher Dienst auf dem Cluster und keine SSH-Zugangsdaten. Die App verbindet sich direkt per HTTPS und WebSocket mit dem ausgewählten Host. Mehrere Profile sind möglich, jeweils eines ist aktiv.
+
+## Änderungen in 1.0.0
+
+- Auf der Übersicht unter Cluster die Mitglieder und das Quorum prüfen, HA-Ressourcen und Replikationsaufträge verwalten. Auf einem Einzelknoten einen Cluster anlegen oder einem bestehenden beitreten. Kein erzwungener Beitritt.
+- Firewall-Regeln am Cluster, Knoten und Gast bearbeiten, verschieben und aktivieren. Neue Regeln sind zunächst aus. Auf dem Knoten Linux-Bridges und VLANs anlegen sowie vorgemerkte Netzwerkänderungen prüfen, anwenden oder verwerfen.
+- Änderungen am Netzwerk wirken beim Anwenden oder nächsten Start auf den ganzen Knoten. Vorher unabhängigen Konsolenzugriff sicherstellen. Änderungen an HA können Gäste starten und stoppen. Für erweiterte Funktionen bleibt die Originaloberfläche integriert.
 
 ## Änderungen in 0.9.0
 
@@ -59,12 +65,12 @@ Lokaler Android-Client für Proxmox VE. Version 0.9.0, Android 10 oder neuer. Ke
    ```
 
    Bei einem Reverse Proxy dessen Zertifikat unabhängig prüfen. Erst bei Übereinstimmung **Geprüft und verbinden** wählen. Das gilt auch für bisherige Profile beim ersten Login nach dem Update.
-4. Zum ersten Test ein Konto mit Leserechten verwenden, etwa `monitor@pve`. Benutzername einschließlich Realm, Passwort und bei aktivierter Zwei-Faktor-Anmeldung den aktuellen TOTP-Code eingeben. Die Serverrechte gelten auch in der App. Angezeigte Aktionen können wegen fehlender Rechte abgelehnt werden.
-5. Unter **Mehr** bei Bedarf die App-Sperre aktivieren. Entsperren ist per Biometrie oder Gerätesperre möglich. Beim Abmelden werden aktive Terminals geschlossen. Lokale Einstellungen und Profile liegen verschlüsselt in DataStore, der AES-Schlüssel im Android Keystore. Passwort und TOTP werden nicht gespeichert. Die integrierte Webansicht verwendet ein Sitzungscookie.
+4. Zum ersten Test ein Konto mit Leserechten verwenden, etwa `monitor@pve`. Über **Realms laden** die serverseitigen Anmeldedomänen abrufen oder Benutzer@Realm eingeben. Passwort und bei Bedarf TOTP, Recovery-Code oder Yubico OTP eingeben. Die Serverrechte gelten auch in der App. Angezeigte Aktionen können wegen fehlender Rechte abgelehnt werden.
+5. Unter **Mehr** bei Bedarf die App-Sperre aktivieren. Entsperren ist per Biometrie oder Gerätesperre möglich. Beim Abmelden werden aktive Terminals geschlossen. Lokale Einstellungen und Profile liegen verschlüsselt in DataStore, der AES-Schlüssel im Android Keystore. Passwort und Einmalcodes werden nicht gespeichert. Die integrierte Webansicht verwendet ein Sitzungscookie.
 
 ## Serververtrauen
 
-ProxDeck prüft vor der Übermittlung von Anmeldedaten den SHA-256-Fingerabdruck des Serverzertifikats. Nach erfolgreicher Anmeldung wird er verschlüsselt für Host und Port gespeichert. Alle Konten desselben Endpunkts teilen diese Entscheidung. Ein neuer Fingerabdruck blockiert die Anmeldung. Auch eine reguläre Erneuerung des Zertifikats ändert ihn. Erst nach unabhängiger Prüfung auf der Anmeldeseite **Zertifikat vergessen** wählen und neu verbinden. Die App prüft weiterhin Gültigkeitszeitraum und Hostnamen. Unterschiedliche Zertifikate hinter demselben Host und Port sind nicht unterstützt.
+ProxDeck prüft vor der Übermittlung von Anmeldedaten den SHA-256-Fingerabdruck des Serverzertifikats. Nach erfolgreicher Anmeldung oder bestätigtem Abruf der Realms wird er verschlüsselt für Host und Port gespeichert. Alle Konten desselben Endpunkts teilen diese Entscheidung. Ein neuer Fingerabdruck blockiert die Anmeldung. Auch eine reguläre Erneuerung des Zertifikats ändert ihn. Erst nach unabhängiger Prüfung auf der Anmeldeseite **Zertifikat vergessen** wählen und neu verbinden. Die App prüft weiterhin Gültigkeitszeitraum und Hostnamen. Unterschiedliche Zertifikate hinter demselben Host und Port sind nicht unterstützt.
 
 Die native API und die Terminals verwenden die Fingerabdruckprüfung für jede neue TLS-Verbindung. Vor Öffnen der Webansicht prüft die App den Server erneut. WebView kann eine unbekannte CA nur bei passendem Zertifikat desselben Endpunkts akzeptieren. WebView verwaltet seine TLS-Verbindungen selbst und meldet systemseitig gültige Zertifikate nicht an den Fehler-Callback. Eine durchgängige Pin-Prüfung aller WebView-Unterverbindungen ist daher nicht gewährleistet.
 
@@ -85,7 +91,7 @@ Es werden keine Hostnamen, IP-Adressen, Benutzernamen, URLs, Nutzdaten, Passwör
 - **Gäste** haben die Bereiche Übersicht, Hardware und Sicherung. Zum Ändern den Gast im Inventar öffnen, unter Hardware den Eintrag auswählen, die Vorschau prüfen und speichern. Bei Netzwerkgeräten bleiben nicht bearbeitete Optionen erhalten. Die Größenangabe bei einer Laufwerkserweiterung ist der Zuwachs. Der erweiterte Rohwerteditor setzt Kenntnisse des Proxmox-Formats voraus.
 - **Shell** startet die Proxmox-Node-Shell, LXC-Konsole oder serielle VM-Konsole. Letztere benötigt einen seriellen Port und eine Gastkonfiguration mit serieller Ausgabe. Für noVNC im Inventar die VM und **Grafische Konsole** wählen. Die Schriftgröße der grafischen Konsole legt das Gastsystem fest. Für Node-Shells kann Proxmox zusätzliche Berechtigungen oder ein PAM-Konto verlangen.
 - **Terminal** unterstützt mehrere Tabs, Zoom, Sondertasten und einrastende Modifikatoren für die nächste Eingabe. Kurzes Tippen auf Ctrl, Alt oder Umschalt aktiviert die Taste einmalig. Langes Drücken stellt sie fest, erneutes Tippen löst sie. Halten einer Pfeiltaste wiederholt die Bewegung. FN wechselt zwischen der Hauptbelegung und F1 bis F12, Einfügen, Entfernen und einer horizontal verschiebbaren Zeichenleiste. Das Tastatursymbol blendet die Android-Tastatur um. Über die drei Punkte Auswahl, Zwischenablage, Farben und Bausteine öffnen. Der Plusknopf öffnet die Zielauswahl. Die App hält Sitzungen während der Navigation im Speicher. Android kann den Prozess trotzdem beenden. Nach einem Verbindungsabbruch öffnet „Neu verbinden“ eine neue Sitzung. Für dauerhafte Arbeiten z. B. tmux auf dem Ziel verwenden.
-- **Tasks** zeigt die letzten Cluster-Aufträge und bis zu 1.000 Protokollzeilen pro Task. Eine positive API-Antwort bedeutet bei asynchronen Aktionen nur die Annahme. Den Abschluss im Taskprotokoll prüfen.
+- **Tasks** zeigt die letzten Cluster-Aufträge, zusätzliche serverseitige Filter und bis zu 1.000 Protokollzeilen pro Task. Eine positive API-Antwort bedeutet bei asynchronen Aktionen nur die Annahme. Den Abschluss im Taskprotokoll prüfen.
 - **Web-UI** öffnet die Desktopoberfläche des angemeldeten Hosts mit `?mobile=0`. Die Ansicht erlaubt Zoom, Dateiauswahl, direkte Downloads und vom Nutzer geöffnete Zusatzfenster. Fremde Hosts, Browser-Erweiterungen, externe SPICE-Clients und Blob-Downloads sind nicht abgedeckt. Bei externer Dateiauswahl kann die App-Sperre die Webansicht neu aufbauen.
 
 ## Zusatztastatur
@@ -114,6 +120,8 @@ Für einen isolierten Android-Test der Eingabefelder auf einem Testgerät die De
 adb shell am instrument -w de.proxdeck.debug.test/de.proxdeck.InputProbe
 ```
 
+Mit `adb shell am instrument -w -e roadmap true de.proxdeck.debug.test/de.proxdeck.InputProbe` die Verlaufsansicht, Hardware, Backups, Benutzer und Clusterverwaltung mit lokalen Beispieldaten testen.
+
 Mit `adb shell am instrument -w -e gallery true de.proxdeck.debug.test/de.proxdeck.InputProbe` rendert der Android-Test zusätzlich die App-Ansichten mit lokalen Beispieldaten. Die PNG-Dateien liegen nur im privaten Cache der Debug-App unter `layout-*.png`. Die Release-App enthält den Testrunner und die Beispieldaten nicht.
 
 Mit `adb shell am instrument -w -e picker true de.proxdeck.debug.test/de.proxdeck.InputProbe` prüft der Gerätetest die Shell-Auswahl mit simulierten Sitzungen. Er kombiniert Typ- und Favoritenfilter, setzt sie zurück und wechselt mehrmals über **+** zwischen zwei Sitzungen. Die drei Ansichten heißen `layout-picker.png`, `layout-sessions.png` und `layout-filtered.png`.
@@ -130,8 +138,8 @@ Die JVM-Tests starten drei lokale HTTPS-Endpunkte mit getrennten Schlüsseln und
 
 | Bereich | App | Prüfung im Testcluster |
 |---|---|---|
-| Anmeldung | PAM, PVE, TOTP, Zertifikatsprüfung | Erstbestätigung und Zertifikatswechsel, abgelaufenes Ticket, erneute Anmeldung, Profilwechsel |
-| Cluster | Quorum, Ressourcen, HA und Replikationsdaten | Einzelnode, Cluster, Ausfall, eingeschränkte Rollen |
+| Anmeldung | PAM, PVE, Realm-Auswahl, TOTP, Recovery, Yubico OTP, Zertifikatsprüfung | Erstbestätigung und Zertifikatswechsel, abgelaufenes Ticket, erneute Anmeldung, Profilwechsel |
+| Cluster | Quorum, Ressourcen, HA, Replikation und Firewall-Regeln | Einzelnode, Cluster, Ausfall, eingeschränkte Rollen |
 | Nodes | Status, Logs, Update-Suche, Dienste, Stromsteuerung | Berechtigungen und Fehlermeldungen, nur entbehrliche Testnodes ändern |
 | QEMU und LXC | Anlegen, Steuerung, Klon, Migration, Hardware, Templates | Neue Testgäste mit lokalen und geteilten Disks, laufende und gestoppte Gäste |
 | Storage | Inhalte, ISO-Upload, URL-Import | Große Datei, Abbruch, Speicher voll, Storage ohne ISO-Unterstützung |
@@ -139,7 +147,7 @@ Die JVM-Tests starten drei lokale HTTPS-Endpunkte mit getrennten Schlüsseln und
 | Terminal | ConnectBot Terminal über termproxy | nano, vim, htop, tmux, UTF-8, Strg+C, Rotation, mehrere Tabs, Netzwechsel |
 | Diagnose | Lokale Vorschau, Löschen, Speichern und Teilen | Nach WLAN-Wechsel und Verbindungsfehler Zeitfolge und Datenumfang prüfen |
 | Grafik | Proxmox noVNC in Android WebView | Tastatur, Maus, Zoom und Strg+Alt+Entf über noVNC-Menü |
-| Weboberfläche | Originalansicht für Ceph, SDN, ACL, HA-Konfiguration, Firewall und weitere Spezialfunktionen | Jede benötigte Maske gegen Desktopbrowser vergleichen, insbesondere Dialoge, Popups und Dateitransfers |
+| Weboberfläche | Originalansicht für Ceph, SDN, ACL, HA-Affinität, Firewall-Optionen und weitere Spezialfunktionen | Jede benötigte Maske gegen Desktopbrowser vergleichen, insbesondere Dialoge, Popups und Dateitransfers |
 
 ## Komponenten
 

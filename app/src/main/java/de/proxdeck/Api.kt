@@ -66,7 +66,12 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
     suspend fun renew() = login(checkNotNull(auth).ticket)
 
     suspend fun request(path: String, method: String = "GET", fields: Map<String,String> = emptyMap(),
-                        upload: RequestBody? = null): Any? = withContext(Dispatchers.IO) {
+                        upload: RequestBody? = null): Any? = exchange(path,method,fields,upload,false)
+
+    internal suspend fun network(path:String)=exchange(path,"GET",emptyMap(),null,true) as JSONObject
+
+    private suspend fun exchange(path:String,method:String,fields:Map<String,String>,upload:RequestBody?,envelope:Boolean):Any? =
+        withContext(Dispatchers.IO) {
         val form = method in listOf("POST","PUT")
         val body = if (form) upload ?: FormBody.Builder().apply {
             fields.forEach { (k,v) -> add(k,v) }
@@ -100,7 +105,7 @@ class Api(val host: HttpUrl, val user: String, builder: OkHttpClient.Builder? = 
                             ?: json?.optString("message").orEmpty()).take(500))
                     require(json != null && json.has("data")) { "Ungültige Proxmox-Antwort" }
                     Diagnostics.event("$method $operation HTTP_${res.code} ${trace.summary()}")
-                    json.opt("data")
+                    if(envelope) json else json.opt("data")
                 }
                 return@withContext value
             } catch (e: Exception) {

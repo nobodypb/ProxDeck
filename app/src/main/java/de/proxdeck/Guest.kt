@@ -96,6 +96,7 @@ import androidx.compose.ui.graphics.Color
                     } else {
                         Pending(d,r,config,reload)
                         Hardware(d,r,config,select)
+                        FirewallPanel(d,r)
                         TextButton(reload) {Text("Konfiguration aktualisieren")}
                     }
                     2 -> {

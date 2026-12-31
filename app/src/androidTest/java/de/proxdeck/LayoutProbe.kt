@@ -24,7 +24,7 @@ import kotlin.math.*
 
 // Android-test-only fixtures. Render the sample content into the debug app's
 // private cache. No system screenshots or network calls are needed.
-internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,picker:Boolean,out:Bundle) {
+internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,picker:Boolean,out:Bundle,roadmap:Boolean=false) {
     lateinit var model:Deck
     val current=mutableStateOf("")
     val cfg=JSONObject("""{"name":"atlas","cores":4,"memory":4096,"onboot":1,"scsi0":"local-lvm:vm-103-disk-0,size=32G","net0":"virtio,bridge=vmbr0,tag=10","digest":"fixture"}""")
@@ -35,7 +35,21 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
         JSONObject("""{"id":"storage/pve2/local","type":"storage","node":"pve2","storage":"local","status":"available"}""")
     rows.filter {it.guest}.forEach {it.put("netin",145)}
     val api=Api(origin("pve.lab.invalid"),"sample@pve",OkHttpClient.Builder().addInterceptor { chain ->
-        val v=if(chain.request().url.encodedPath.endsWith("/config")) cfg.toString() else "[]"
+        check(chain.request().method=="GET")
+        val v=when(val path=chain.request().url.encodedPath) {
+            "/api2/json/nodes/pve3/qemu/103/config"->cfg.toString()
+            "/api2/json/nodes/pve3/qemu/103/status/current"->"""{"status":"running"}"""
+            "/api2/json/nodes/pve3/qemu/103/pending"->"""[{"key":"memory","value":2048,"pending":4096}]"""
+            "/api2/json/nodes/pve3/storage"->"""[{"storage":"local","active":1},{"storage":"pbs","active":1}]"""
+            "/api2/json/nodes/pve3/storage/local/content"->"""[{"vmid":103,"volid":"local:backup/vzdump-qemu-103.vma.zst","size":3670016000,"ctime":1774000000,"notes":"Vor dem Update"}]"""
+            "/api2/json/cluster/status"->"""[{"type":"cluster","name":"Homelab","quorate":1,"version":3},{"type":"node","name":"pve1","ip":"10.0.0.1","online":1}]"""
+            "/api2/json/cluster/options"->"""{"description":"Testcluster"}"""
+            "/api2/json/access/users"->"""[{"userid":"admin@pve","enable":1,"groups":["ops"]}]"""
+            "/api2/json/nodes/pve3/status"->"""{"pveversion":"pve-manager/9.2","cpuinfo":{"model":"AMD EPYC","cpus":16,"sockets":1},"memory":{"used":12000000000,"total":34000000000},"uptime":147891}"""
+            else -> if(path.endsWith("rrddata")) (0..59).joinToString(",","[","]"){i->
+                JSONObject().put("time",1774000000+i*1440).put("cpu",.4+.2*sin(i*.36)+.1*sin(i*1.6)).put("memused",45+i/3+6*sin(i*.4)).put("memtotal",100).toString()
+            } else "[]"
+        }
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
             .body("""{"data":$v}""".toResponseBody()).build()
     })
@@ -59,19 +73,26 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
             MaterialTheme(colorScheme=scheme) {
                 Surface(Modifier.fillMaxSize(),color=scheme.background) {
                     Box(Modifier.safeDrawingPadding()) {
-                        if(name!="") key(name) { ApplicationView(model) }
+                        if(name!="") key(name) {
+                            when(name) {
+                                "cluster-admin" -> Sheet { Panel { ClusterAdmin(model) } }
+                                "access" -> Sheet { AccessPanel(model) }
+                                "history" -> Sheet { NodeStatus(api,rows[5],0) }
+                                else -> ApplicationView(model)
+                            }
+                        }
                     }
                 }
             }
         }
     }
-    val examples=if(picker) listOf("picker","sessions","filtered") else
+    val examples=if(roadmap) listOf("history","hardware","backups","access","cluster-admin") else if(picker) listOf("picker","sessions","filtered") else
         listOf("dashboard","inventory","hardware","guest","light","settings","shell")
     for(name in examples) {
         runOnMainSync {
-            model.page=when(name) {"inventory","hardware","guest"->1; "shell","picker","sessions","filtered"->2; "settings"->4; else->0}
-            model.selected=if(name in setOf("hardware","guest"))vm else null
-            model.guestTabs["qemu/103"]=if(name=="hardware")1 else 0
+            model.page=when(name) {"inventory","hardware","guest","backups"->1; "shell","picker","sessions","filtered"->2; "settings"->4; else->0}
+            model.selected=if(name in setOf("hardware","guest","backups"))vm else null
+            model.guestTabs["qemu/103"]=when(name) {"hardware"->1;"backups"->2;else->0}
             if(name=="sessions") {
                 model.shells.add(Shell(rows[3],api).apply { ready=true; state="Verbunden" })
                 model.shells.add(Shell(rows[1],api).apply { state="Getrennt" })
@@ -85,6 +106,20 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
         }
         waitForIdleSync()
         SystemClock.sleep(900)
+        if(name=="access") press("Zugriffsverwaltung")
+        if(name=="cluster-admin") press("Cluster verwalten")
+        if(name=="history") {press("Tag");press("RAM")}
+        if(name=="backups") {press("Hardware");press("Sicherung")}
+        if(roadmap) {
+            val label=when(name) {
+                "access" -> "admin@pve"
+                "cluster-admin" -> "Testcluster"
+                "history" -> "Max."
+                "hardware" -> "2 GiB → 4 GiB"
+                else -> "Vor dem Update"
+            }
+            awaitLabel(activity,label)
+        }
         if(name=="filtered") press("Nur Favoriten")
         if(name=="shell") runOnMainSync {
             model.active!!.term.writeInput(("Linux pve1 6.8.12-pve x86_64\r\n\r\nroot@pve1:~# pct list\r\n"+
@@ -103,7 +138,8 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
         bitmap.recycle()
     }
     try {
-        if(picker) {
+        if(roadmap) out.putString("Roadmap","History, hardware, backups, access and cluster passed")
+        else if(picker) {
             press("LXC")
             press("Filter zurücksetzen")
             val original=model.shells.first()
@@ -120,6 +156,24 @@ internal fun Instrumentation.renderExamples(activity:MainActivity,zoom:Boolean,p
             testZoom(model,out)
         }
     } finally { runOnMainSync { model.logout() } }
+}
+
+private fun Instrumentation.awaitLabel(activity:MainActivity,label:String) {
+    fun contains(node:SemanticsNode):Boolean =
+        (!node.boundsInRoot.isEmpty && node.config.getOrNull(SemanticsProperties.Text)?.any {label in it.text}==true) ||
+            node.children.any {contains(it)}
+    fun visible(view:View):Boolean {
+        if(view is RootForTest) return contains(view.semanticsOwner.rootSemanticsNode)
+        return view is ViewGroup && (0 until view.childCount).any {visible(view.getChildAt(it))}
+    }
+    repeat(35) {
+        waitForIdleSync()
+        var shown=false
+        runOnMainSync {shown=visible(activity.window.decorView)}
+        if(shown) return
+        SystemClock.sleep(300)
+    }
+    error("Beispieldaten fehlen · $label")
 }
 
 private fun Instrumentation.press(label:String) {

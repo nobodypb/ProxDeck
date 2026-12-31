@@ -178,8 +178,9 @@ import org.json.JSONObject
     @Composable fun ClusterTools() {
         Panel {
             Heading("Cluster")
+            ClusterAdmin(d)
             BackupPlans(d)
-            Reports(d,listOf("HA" to "/cluster/ha/status/current","Replikation" to "/cluster/replication","Backup-Zeitpläne" to "/cluster/backup"))
+            Reports(d,listOf("Backup-Zeitpläne" to "/cluster/backup"))
         }
     }
     Sheet {

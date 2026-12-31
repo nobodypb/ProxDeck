@@ -67,7 +67,7 @@ internal suspend fun backupStores(api:Api,node:String)=api.request("$node/storag
                         val url="$path/${vol.segment()}"
                         val protected=item.flag("protected")
                         var expanded by remember(vol) {mutableStateOf(false)}
-                        val date=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT)
+                        val date=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT,java.util.Locale.GERMAN)
                             .format(java.util.Date(item.optLong("ctime")*1000))
                         HorizontalDivider()
                         OptionRow(date+" · "+sizeText(item.optDouble("size")),

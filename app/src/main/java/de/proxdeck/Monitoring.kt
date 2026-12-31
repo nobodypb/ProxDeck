@@ -145,7 +145,9 @@ internal fun sample(row:JSONObject,metric:String):Double? {
                 s.optJSONObject(k)?.let {Fact(label,sizeText(it.optDouble("used"))+" / "+sizeText(it.optDouble("total")))}
             }
             val hours=s.optLong("uptime")/3600
-            Fact("Laufzeit","${hours/24} Tage · ${hours%24} Std.")
+            val days=hours/24
+            val uptime=when(days) {0L->"";1L->"1 Tag · ";else->"$days Tage · "}
+            Fact("Laufzeit",uptime+"${hours%24} Std. ${s.optLong("uptime")/60%60} Min.")
             Fact("PVE",s.str("pveversion"))
             Fact("Kernel",s.optJSONObject("current-kernel")?.str("release") ?: s.str("kversion"))
         }
