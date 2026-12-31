@@ -76,12 +76,9 @@ import org.json.JSONObject
                 Text(item.level.label+" · "+item.title.substringAfterLast(" · "),color=healthColor(item.level),
                     style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold)
             }
-        }
-        if(!r.isNull("cpu") && status in listOf("running","online")) {
-            Column(horizontalAlignment=Alignment.End) {
-                Text("%.0f %%".format(r.optDouble("cpu")*100),style=MaterialTheme.typography.labelLarge)
-                Muted("CPU")
-            }
+            if(r.str("tags").isNotBlank()) Text(r.str("tags").replace(";"," · "),style=MaterialTheme.typography.labelSmall,
+                color=MaterialTheme.colorScheme.secondary,maxLines=1,overflow=TextOverflow.Ellipsis)
+            if(status in listOf("online","running","available")) MiniStats(d,r)
         }
         FavoriteButton(d,r)
     }
@@ -147,6 +144,8 @@ import org.json.JSONObject
         d.inventoryPosition.requestScrollToItem(0)
         d.page=1
     }
+    var editing by remember {mutableStateOf(false)}
+    if(editing) Customize(d){editing=false}
     @Composable fun Status() {
         Panel {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -157,6 +156,7 @@ import org.json.JSONObject
                     0 -> StatusLabel("Kein Quorum",MaterialTheme.colorScheme.error)
                     else -> Unit
                 }
+                IconButton({editing=true}) {Icon(Icons.Default.Settings,"Übersicht anpassen")}
             }
             HorizontalDivider()
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -167,6 +167,7 @@ import org.json.JSONObject
                 Count("Tasks aktiv",if(d.tasksRestricted)"–" else d.tasks.count {!it.has("endtime")}.toString()) {d.runningOnly=true;d.page=3}
             }
             HealthSummary(d,outdated)
+            d.health.wallTime?.let {Muted("${{d.api!!.host.host} · Stand "+java.text.DateFormat.getTimeInstance().format(java.util.Date(it)))}
         }
     }
     @Composable fun Group(name:String,rows:List<JSONObject>) {
@@ -188,18 +189,25 @@ import org.json.JSONObject
             Reports(d,listOf("Backup-Zeitpläne" to "/cluster/backup"))
         }
     }
+    val order=d.modules.filterNot {it in d.hiddenModules}
+    @Composable fun Module(title:String) {
+        key(title) {
+            when(title) {
+                "Knoten" -> Group(title,nodes)
+                "Favoriten" -> Group(title,favorites)
+                "Auslastung" -> LoadPanel(d,nodes,guests)
+                "Cluster" -> ClusterTools()
+            }
+        }
+    }
     Sheet {
+        Status()
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            if(maxWidth>=670.dp) Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Status(); LoadPanel(d,nodes,guests); ClusterTools()
-                }
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Group("Favoriten",favorites); Group("Knoten",nodes)
-                }
-            } else Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Status();LoadPanel(d,nodes,guests)
-                Group("Favoriten",favorites);Group("Knoten",nodes);ClusterTools()
+            val cols=if(maxWidth>=670.dp)2 else 1
+            Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                repeat(cols) {col-> Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    order.filterIndexed {i,_->i%cols==col}.forEach {Module(it)}
+                }}
             }
         }
     }
@@ -207,7 +215,7 @@ import org.json.JSONObject
 
 internal fun inventoryRows(all:List<JSONObject>,type:String,query:String)=all.filter { r ->
     (type.isEmpty() || r.kind==type || (type=="guests" && r.guest)) && listOf(r.title(),r.node,r.str("tags"),r.str("status"),r.str("status").statusLabel(),r.typeLabel())
-        .joinToString(" ").contains(query.trim(),true)
+        .joinToString(" ").let {text->query.trim().split(" ").all {text.contains(it,true)}}
 }
 
 @Composable fun Inventory(d:Deck) {

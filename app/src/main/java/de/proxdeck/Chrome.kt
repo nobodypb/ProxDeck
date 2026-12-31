@@ -74,6 +74,8 @@ internal fun String.statusLabel()=when(this) {
 }
 
 @Composable internal fun TopBar(d:Deck,r:JSONObject?,outdated:Boolean) {
+    var find by remember {mutableStateOf(false)}
+    if(find) Finder(d){find=false}
     Row(Modifier.fillMaxWidth().padding(horizontal=5.dp).heightIn(min=50.dp),verticalAlignment=Alignment.CenterVertically) {
         if(r!=null) IconButton({d.selected=null}) {Icon(Icons.AutoMirrored.Filled.ArrowBack,"Zurück")}
         else Image(painterResource(R.drawable.logo),null,Modifier.padding(horizontal=7.dp).size(34.dp))
@@ -86,6 +88,7 @@ internal fun String.statusLabel()=when(this) {
                 Text(sub,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
         }
+        IconButton({find=true}) {Icon(Icons.Default.Search,"Schnellsuche")}
         if(r!=null) {
             StatusLabel(r.str("status").statusLabel(),statusTint(r.str("status")))
             IconButton({d.desktop()}) {Text("↗",Modifier.semantics { contentDescription="Weboberfläche" },fontSize=24.sp)}

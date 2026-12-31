@@ -249,7 +249,11 @@ class MainActivity: ComponentActivity() {
         }
         if (outdated && !inShell) WarningLine(d.warning.ifBlank {"Daten veraltet · Letzte Abfrage vor mindestens 30 Sekunden"})
         Box(Modifier.weight(1f)) {
-            if (r != null) Detail(d,d.resources.firstOrNull{it.str("id")==r.str("id")} ?: r)
+            if (r != null) Row {
+                if(d.page==1 && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp>=800)
+                    Box(Modifier.weight(.43f)){Inventory(d)}
+                Box(Modifier.weight(.57f)) {key(r.str("id")){Detail(d,d.resources.firstOrNull{it.str("id")==r.str("id")} ?: r)}}
+            }
             else when (d.page) {
                 0 -> Dashboard(d,outdated)
                 1 -> Inventory(d)

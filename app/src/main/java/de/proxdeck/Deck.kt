@@ -42,6 +42,8 @@ class Deck(val app: Application): AndroidViewModel(app) {
     @set:androidx.annotation.VisibleForTesting
     var api by mutableStateOf<Api?>(null)
         internal set
+    var modules by mutableStateOf(homeModules)
+    var hiddenModules by mutableStateOf(emptySet<String>())
     var theme by mutableStateOf("Dunkel")
     var lock by mutableStateOf(false)
     var locked by mutableStateOf(false)
@@ -141,6 +143,8 @@ class Deck(val app: Application): AndroidViewModel(app) {
                     locked = lock
                     profiles = json.getJSONArray("profiles").rows().map { p -> Profile(p.str("address"),p.str("user")) }
                     fun strings(k: String) = json.getJSONArray(k).let { a -> List(a.length()) { a.getString(it) } }
+                    if(json.has("modules")) modules=orderModules(strings("modules"))
+                    if(json.has("hidden")) hiddenModules=strings("hidden").toSet()
                     favorites = strings("favorites").toSet()
                     if (json.has("keyOrder")) keyOrder = strings("keyOrder")
                     shellSize = readShellSize(json)
@@ -155,7 +159,7 @@ class Deck(val app: Application): AndroidViewModel(app) {
     fun save() {
         val json = JSONObject().put("pins",JSONObject(pins)).put("theme",theme).put("lock",lock)
             .put("profiles",JSONArray(profiles.map { JSONObject().put("address",it.address).put("user",it.user) }))
-            .put("limits",encodeThresholds(profilesLimits))
+            .put("limits",encodeThresholds(profilesLimits)).put("modules",JSONArray(modules)).put("hidden",JSONArray(hiddenModules))
             .put("shellFontSp",shellSize).put("largeKeys",largeKeys)
             .put("keyOrder",JSONArray(keyOrder)).put("symbols",symbols).put("favorites",JSONArray(favorites)).put("snippets",JSONArray(snippets)).toString()
         viewModelScope.launch {

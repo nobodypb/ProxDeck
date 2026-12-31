@@ -29,7 +29,7 @@ internal data class Health(
     }.joinToString(" · ")
 }
 
-private fun JSONObject.ratio(field:String):Double? {
+internal fun JSONObject.ratio(field:String):Double? {
     val used=optDouble(field)
     val max=optDouble("max$field")
     if(!used.isFinite() || !max.isFinite() || used<0 || max<=0) return null
